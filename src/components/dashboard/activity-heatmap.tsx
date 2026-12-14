@@ -31,7 +31,7 @@ export function ActivityHeatmap({ days }: { days: HeatmapDay[] }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs text-[var(--ink-muted)]">
-          ریتم فعالیت ۵۶ روز اخیر انجمن (ایجاد و تکمیل تسک‌ها در تقویم شمسی)
+          ریتم فعالیت ۸۴ روز اخیر انجمن (ایجاد و تکمیل تسک‌ها در تقویم شمسی)
         </div>
         <div className="h-5 text-xs font-medium text-[var(--ink-primary)] tabular-nums">
           {hovered ? (
@@ -49,8 +49,8 @@ export function ActivityHeatmap({ days }: { days: HeatmapDay[] }) {
 
       <div className="overflow-x-auto pb-1">
         <svg
-          width={weeks.length * 26 + 8}
-          height={7 * 22 + 8}
+          width={weeks.length * 28 + 8}
+          height={7 * 24 + 8}
           className="block"
           role="img"
           aria-label="نمودار حرارتی فعالیت‌های انجمن"
@@ -59,10 +59,10 @@ export function ActivityHeatmap({ days }: { days: HeatmapDay[] }) {
             week.map((day, di) => (
               <rect
                 key={day.dateKey}
-                x={wi * 26 + 4}
-                y={di * 22 + 4}
-                width={17}
-                height={17}
+                x={wi * 28 + 4}
+                y={di * 24 + 4}
+                width={19}
+                height={19}
                 rx={4}
                 fill={getColor(day.total)}
                 stroke="var(--border-hairline)"

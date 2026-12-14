@@ -46,18 +46,25 @@ export function EventProgressChart({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-6 h-64" dir="ltr">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={events} margin={{ top: 10, right: 16, left: -12, bottom: 10 }}>
+          <BarChart
+            data={events}
+            layout="vertical"
+            margin={{ top: 10, right: 16, left: 10, bottom: 10 }}
+          >
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hairline)" />
             <XAxis
-              dataKey="name"
-              tick={{ fontSize: 11, fill: "var(--ink-primary)" }}
+              type="number"
+              allowDecimals={false}
+              tickFormatter={(v) => toPersianDigits(v)}
+              tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
               axisLine={false}
               tickLine={false}
             />
             <YAxis
-              allowDecimals={false}
-              tickFormatter={(v) => toPersianDigits(v)}
-              tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
+              type="category"
+              dataKey="name"
+              width={135}
+              tick={{ fontSize: 11, fill: "var(--ink-primary)" }}
               axisLine={false}
               tickLine={false}
             />
@@ -75,7 +82,7 @@ export function EventProgressChart({
               ]}
             />
             <Bar dataKey="completed" stackId="e" fill="#047857" />
-            <Bar dataKey="open" stackId="e" fill="#254EDB" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="open" stackId="e" fill="#254EDB" radius={[0, 4, 4, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

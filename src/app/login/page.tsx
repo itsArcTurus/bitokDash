@@ -195,8 +195,8 @@ export default function LoginPage() {
                   {acc.name.slice(0, 1)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[var(--ink-primary)]">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <span className="text-xs font-bold text-[var(--ink-primary)] whitespace-nowrap">
                       {acc.name}
                     </span>
                     <span className="text-[11px] font-medium text-[var(--accent)]">

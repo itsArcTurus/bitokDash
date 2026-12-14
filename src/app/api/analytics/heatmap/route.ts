@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   >();
 
   const now = new Date();
-  for (let i = 55; i >= 0; i--) {
+  for (let i = 83; i >= 0; i--) {
     const d = new Date(now);
     d.setDate(now.getDate() - i);
     const key = toLocalDateKey(d);

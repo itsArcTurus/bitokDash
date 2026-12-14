@@ -41,7 +41,7 @@ function KanbanColumn({
   return (
     <div
       ref={setNodeRef}
-      className={`flex flex-col rounded-2xl border p-3 min-w-[270px] flex-1 transition-colors ${
+      className={`flex flex-col rounded-2xl border p-3 min-w-[235px] flex-1 transition-colors ${
         isOver
           ? "border-[var(--accent)] bg-[var(--accent-soft)]/30"
           : "border-[var(--border-hairline)] bg-[var(--bg-recessed)]/65"
