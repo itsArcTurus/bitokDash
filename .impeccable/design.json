@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T02:38:00.000Z",
+  "title": "Design System: Bitok Task Manager",
+  "extensions": {
+    "colorMeta": {
+      "warm-stone-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Stone Canvas",
+        "canonical": "#f8f7f4",
+        "tonalRamp": ["#1f1e1b", "#3a3833", "#5c5a55", "#8a867e", "#b5b0a6", "#d1ccc2", "#eae7e0", "#f8f7f4"]
+      },
+      "surface-paper": {
+        "role": "neutral",
+        "displayName": "Surface Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#262624", "#454542", "#6b6b66", "#999992", "#bfbfb8", "#dcdcd6", "#f2f2ee", "#ffffff"]
+      },
+      "stone-recessed": {
+        "role": "neutral",
+        "displayName": "Stone Recessed",
+        "canonical": "#f1efea",
+        "tonalRamp": ["#1f1e1b", "#393732", "#58554e", "#817c72", "#aba599", "#cfc9bd", "#e5e0d5", "#f1efea"]
+      },
+      "cobalt-action": {
+        "role": "primary",
+        "displayName": "Cobalt Action",
+        "canonical": "#254edb",
+        "tonalRamp": ["#0f1d59", "#172d85", "#1d40b8", "#254edb", "#4f74ff", "#839eff", "#b8c8ff", "#eef2ff"]
+      },
+      "status-amber": {
+        "role": "semantic",
+        "displayName": "Status Amber",
+        "canonical": "#b45309",
+        "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#d97706", "#f59e0b", "#fcd34d", "#fffbeb"]
+      },
+      "status-crimson": {
+        "role": "semantic",
+        "displayName": "Status Crimson",
+        "canonical": "#be123c",
+        "tonalRamp": ["#4c0519", "#881337", "#9f1239", "#be123c", "#e11d48", "#fb7185", "#fda4af", "#fff1f2"]
+      },
+      "status-emerald": {
+        "role": "semantic",
+        "displayName": "Status Emerald",
+        "canonical": "#047857",
+        "tonalRamp": ["#022c22", "#064e3b", "#065f46", "#047857", "#10b981", "#34d399", "#6ee7b7", "#ecfdf5"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "KPI Pulse numbers and primary totals." },
+      "headline": { "displayName": "Headline", "purpose": "Page-level headings." },
+      "title": { "displayName": "Title", "purpose": "Section cards and drawer/modal headers." },
+      "body": { "displayName": "Body", "purpose": "Task descriptions and comments." },
+      "label": { "displayName": "Label", "purpose": "Controls, tables, Kanban cards, and pills." }
+    },
+    "shadows": [
+      {
+        "name": "shadow-soft",
+        "value": "0 2px 10px -2px rgba(20, 20, 19, 0.05), 0 1px 3px 0 rgba(20, 20, 19, 0.04)",
+        "purpose": "Floating Kanban drag cards and quick task bar."
+      },
+      {
+        "name": "shadow-drawer",
+        "value": "-12px 0 36px -8px rgba(20, 20, 19, 0.12)",
+        "purpose": "Left-edge RTL slide-over Task Detail and Drill-Down drawers."
+      }
+    ],
+    "motion": [
+      {
+        "name": "spring-crisp",
+        "value": "spring(stiffness: 420, damping: 34, mass: 0.85)",
+        "purpose": "Shared layoutId tabs, drawers, and modals."
+      },
+      {
+        "name": "ease-out-ui",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "150-240ms hover and state transitions."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action trigger for creating tasks, confirming transitions, and running AI decomposition.",
+      "html": "<button class=\"ds-btn-primary\" dir=\"rtl\">افزودن تسک</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; background: #254edb; color: #ffffff; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: #1d40b8; } .ds-btn-primary:focus-visible { outline: 2px solid #254edb; outline-offset: 2px; } .ds-btn-primary:active { transform: translateY(0.5px); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Recessed neutral button for secondary actions and drawer controls.",
+      "html": "<button class=\"ds-btn-secondary\" dir=\"rtl\">مشاهده جزئیات</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 8px 14px; border-radius: 8px; border: 1px solid #e5e2dc; background: #f1efea; color: #141413; font-size: 12px; font-weight: 500; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-secondary:hover { background: #eae7e0; } .ds-btn-secondary:focus-visible { outline: 2px solid #254edb; outline-offset: 2px; }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "refersTo": "badge-status",
+      "description": "Semantic status pill for the 5 task states and overdue warnings.",
+      "html": "<div class=\"ds-badge-row\" dir=\"rtl\"><span class=\"ds-badge ds-badge-progress\">در حال انجام</span><span class=\"ds-badge ds-badge-pause\">درخواست وقفه</span><span class=\"ds-badge ds-badge-blocked\">متوقف‌شده</span><span class=\"ds-badge ds-badge-done\">تکمیل‌شده</span></div>",
+      "css": ".ds-badge-row { display: flex; flex-wrap: wrap; gap: 6px; } .ds-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 500; border: 1px solid; } .ds-badge-progress { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; } .ds-badge-pause { background: #fffbeb; color: #b45309; border-color: #fde68a; } .ds-badge-blocked { background: #fff1f2; color: #be123c; border-color: #fecdd3; } .ds-badge-done { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }"
+    },
+    {
+      "name": "Quick Task Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Single-line RTL input used in the Quick Task Bar and filter toolbar.",
+      "html": "<input class=\"ds-input\" dir=\"rtl\" value=\"طراحی پوستر رویداد پاییز\" aria-label=\"عنوان تسک\" />",
+      "css": ".ds-input { height: 36px; width: 100%; max-width: 280px; padding: 0 12px; border-radius: 8px; border: 1px solid #e5e2dc; background: #f8f7f4; color: #141413; font-size: 12px; font-weight: 500; outline: none; transition: border-color 150ms ease; } .ds-input:hover { border-color: #d1ccc2; } .ds-input:focus { border-color: #254edb; background: #ffffff; }"
+    },
+    {
+      "name": "KPI Pulse Strip",
+      "kind": "card",
+      "refersTo": "kpi-pulse-strip",
+      "description": "Unified hairline-divided 4-cell pulse strip that opens drill-down drawers on click.",
+      "html": "<div class=\"ds-pulse\" dir=\"rtl\"><div class=\"ds-pulse-cell\"><span class=\"ds-pulse-label\">تسک‌های باز</span><span class=\"ds-pulse-val ds-cobalt\">۱۵</span></div><div class=\"ds-pulse-cell\"><span class=\"ds-pulse-label\">عقب‌افتاده</span><span class=\"ds-pulse-val ds-crimson\">۳</span></div><div class=\"ds-pulse-cell\"><span class=\"ds-pulse-label\">نرخ تکمیل</span><span class=\"ds-pulse-val ds-emerald\">۳۸٪</span></div></div>",
+      "css": ".ds-pulse { display: grid; grid-template-columns: repeat(3, 1fr); border-radius: 16px; border: 1px solid #e5e2dc; background: #ffffff; overflow: hidden; } .ds-pulse-cell { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-left: 1px solid #e5e2dc; } .ds-pulse-cell:last-child { border-left: none; } .ds-pulse-label { font-size: 11px; color: #5c5a55; font-weight: 500; } .ds-pulse-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; } .ds-cobalt { color: #254edb; } .ds-crimson { color: #be123c; } .ds-emerald { color: #047857; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Frontstage Calm, Backstage Depth",
+    "overview": "Bitok is an Operate-mode Persian RTL coordination instrument designed for student associations and specialized teams (Bits). Its visual philosophy separates immediate operational signals from deep analytical inspection: primary concerns (KPI Pulse, Action Radar, Bit Health, and Weekly Velocity) sit cleanly on a quiet Warm-Stone Daylight surface (or Obsidian Studio in dark mode), while secondary concerns—member workload, bottleneck root-cause chains, event progress, activity heatmaps, subtask checklists, and dependency graphs—slide in smoothly on demand through drill-down drawers and backstage tabs.\n\nMotion acts strictly as spatial and state feedback (150ms–240ms crisp Framer Motion springs under MotionConfig reducedMotion=\"user\"), paired with optimistic updates so every task completion, inline assignee edit, and Kanban drop feels instantaneous. Decorative clutter—kicker eyebrows, gradient text, nested cards, one-sided colored border bars, and emoji UI icons—is strictly rejected in favor of crisp hairline borders, lucide-react icons, and tabular Persian numerals.",
+    "keyCharacteristics": [
+      "Warm-Stone Daylight (#f8f7f4) default canvas paired with a first-class Obsidian (#0f1115) dark theme.",
+      "Restrained cobalt primary accent (#254edb light / #4f74ff dark) reserved for primary actions, active selections, and focus states.",
+      "Progressive disclosure via left-edge RTL slide-over drawers and layoutId-animated backstage tabs.",
+      "Consistent Vazirmatn typography with tabular-nums on every metric, date, and counter."
+    ],
+    "rules": [
+      {
+        "name": "The Restrained Signal Rule",
+        "body": "Reserve saturated color strictly for primary actions, status pills, Bit dots, and chart series; never paint large inactive containers with loud accents.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hairline Over Shadow Rule",
+        "body": "Separate sibling regions and pulse segments with 1px hairline dividers (--border-hairline) and tonal step shifts (canvas -> recessed -> surface) rather than heavy drop shadows.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep primary signals calm in the Frontstage and move detailed checklists, dependency graphs, and deep breakdowns into Backstage drawers and tabs.",
+      "Do enforce structured categories and written reasons whenever transitioning a task to blocked, pause_requested, or cancelled.",
+      "Do use Vazirmatn with tabular-nums and native Jalali relative formatting on every date and metric.",
+      "Do respect MotionConfig reducedMotion=\"user\" and keep UI transitions brisk (150ms–240ms)."
+    ],
+    "donts": [
+      "Don't place one-sided colored accent bars (border-r-4) on rounded containers; use full borders, status pills, or leading dot/icon markers instead.",
+      "Don't nest cards inside cards, add eyebrow/kicker labels above headings, or use emoji characters as UI icons.",
+      "Don't expose individual member workload charts or Overloaded indicators to non-manager roles (association_member, mentor, bit_member).",
+      "Don't render centered loading spinners in place of skeleton placeholders (DashboardSkeleton)."
+    ]
+  }
+}

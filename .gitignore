@@ -24,4 +24,5 @@ local.db-shm
 # testing & impeccable runtime
 /coverage
 /.impeccable/review
+/.impeccable/config.local.json
 /.superpowers
