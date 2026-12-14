@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { ArrowRight, Trash2, UserPlus } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,6 @@ import { useToast } from "@/components/ui/toast";
 import { TaskTable } from "@/components/tasks/task-table";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
-import { DrilldownDrawer } from "@/components/dashboard/drilldown-drawer";
-import type { DrilldownFilter } from "@/components/dashboard/kpi-pulse-strip";
 import { ROLE_LABELS } from "@/lib/constants";
 import type { HydratedTask } from "@/lib/task-queries";
 import type { MemberWorkloadRow } from "@/lib/workload-analytics";
@@ -35,6 +33,7 @@ interface BitDetailInfo {
 
 export default function BitDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const router = useRouter();
   const { me, selectedTermId } = useApp();
   const { showToast } = useToast();
 
@@ -46,7 +45,6 @@ export default function BitDetailPage() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
-  const [drilldown, setDrilldown] = useState<DrilldownFilter | null>(null);
 
   const [addUserId, setAddUserId] = useState("");
   const [addRole, setAddRole] = useState<"member" | "mentor" | "coordinator">("member");
@@ -249,7 +247,7 @@ export default function BitDetailPage() {
           <WorkloadChart
             rows={workload.rows}
             scope={workload.scope}
-            onDrilldown={(f) => setDrilldown(f)}
+            onDrilldown={() => router.push(`/tasks?bitId=${bitInfo.id}`)}
           />
         </section>
       )}
@@ -289,12 +287,6 @@ export default function BitDetailPage() {
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadAll}
         onSelectTask={(id) => setFocusedTaskId(id)}
-      />
-
-      <DrilldownDrawer
-        filter={drilldown}
-        onClose={() => setDrilldown(null)}
-        onOpenTask={(id) => setFocusedTaskId(id)}
       />
     </div>
   );

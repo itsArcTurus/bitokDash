@@ -1,0 +1,260 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Cloud,
+  LogOut,
+  Moon,
+  Settings,
+  ShieldCheck,
+  Sun,
+  UserCog,
+} from "lucide-react";
+import { useApp } from "@/components/providers/app-context";
+import { useTheme } from "@/components/providers/theme-provider";
+import { formatJalali, toPersianDigits } from "@/lib/jalali";
+import { NotificationPopover } from "./notification-popover";
+
+const DEMO_ROLES = [
+  { username: "mahdi", label: "مهدی کریمی (دبیر انجمن)" },
+  { username: "sara", label: "سارا محمدی (کوردینیتور BitChallenge)" },
+  { username: "ali", label: "علی رضایی (عضو بیت)" },
+  { username: "hamedi", label: "دکتر حامدی (منتور)" },
+  { username: "niloofar", label: "نیلوفر راد (عضو انجمن)" },
+];
+
+export function TopPill() {
+  const router = useRouter();
+  const {
+    me,
+    selectedTermId,
+    setSelectedTermId,
+    switchAssociation,
+    switchDemoUser,
+  } = useApp();
+  const { theme, toggleTheme } = useTheme();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [clockText, setClockText] = useState("");
+
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      const dateStr = formatJalali(now, "long");
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      setClockText(`${dateStr} · ${toPersianDigits(`${hh}:${mm}`)}`);
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const roleSummary = me?.permissions.isSecretary
+    ? "دبیر انجمن"
+    : (me?.permissions.coordinatedBitIds.length ?? 0) > 0
+      ? "کوردینیتور بیت"
+      : (me?.permissions.memberBitIds.length ?? 0) > 0
+        ? "عضو بیت"
+        : (me?.permissions.mentorBitIds.length ?? 0) > 0
+          ? "منتور تخصصی"
+          : "عضو انجمن";
+
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+  };
+
+  return (
+    <header className="no-print sticky top-0 z-30 w-full px-4 sm:px-6 pt-3 pb-2 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
+      <div className="mx-auto max-w-[1380px] flex items-center justify-between gap-3">
+        {/* Right (RTL start): Minimal Brand Mark + Assoc/Term */}
+        <div className="flex items-center gap-2 min-w-0">
+          <Link
+            href="/"
+            className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:bg-[var(--bg-hover)] transition-colors"
+          >
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-white text-xs font-bold">
+              ب
+            </span>
+            <span className="text-xs font-bold text-[var(--ink-primary)] hidden sm:inline">
+              {me?.association.name ?? "بیتوک"}
+            </span>
+          </Link>
+
+          {me && me.associations.length > 1 && (
+            <select
+              aria-label="تغییر انجمن"
+              value={me.association.id}
+              onChange={(e) => switchAssociation(e.target.value)}
+              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] outline-none cursor-pointer hidden md:block"
+            >
+              {me.associations.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {/* Center Wireframe Pill: Date/Time + Sync Status + Inbox */}
+        <div className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-xs">
+          <span className="text-xs font-medium text-[var(--ink-primary)] tabular-nums whitespace-nowrap px-1">
+            {clockText || "امروز"}
+          </span>
+
+          <span className="h-4 w-px bg-[var(--border-hairline)] hidden sm:block" />
+
+          <div
+            title="وضعیت اتصال و همگام‌سازی سرور"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <Cloud className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>همگام</span>
+          </div>
+
+          {me && me.terms.length > 0 && (
+            <>
+              <span className="h-4 w-px bg-[var(--border-hairline)] hidden md:block" />
+              <select
+                aria-label="دوره فعال"
+                value={selectedTermId ?? ""}
+                onChange={(e) => setSelectedTermId(e.target.value)}
+                className="hidden md:block whitespace-nowrap shrink-0 bg-transparent text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] outline-none cursor-pointer pl-1"
+              >
+                {me.terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+
+          <span className="h-4 w-px bg-[var(--border-hairline)]" />
+
+          <NotificationPopover />
+        </div>
+
+        {/* Left (RTL end): User Avatar Menu */}
+        <div className="relative flex items-center gap-2">
+          {me && (
+            <button
+              type="button"
+              onClick={() => setProfileOpen((o) => !o)}
+              aria-label="حساب کاربری"
+              className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 pl-2.5 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            >
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white"
+                style={{ backgroundColor: me.user.avatarColor }}
+              >
+                {me.user.fullName.slice(0, 1)}
+              </span>
+              <span className="hidden sm:inline text-xs font-medium text-[var(--ink-primary)]">
+                {me.user.fullName}
+              </span>
+            </button>
+          )}
+
+          <AnimatePresence>
+            {profileOpen && me && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setProfileOpen(false)}
+                />
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute left-0 top-full z-50 mt-2 w-72 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xl space-y-2.5"
+                >
+                  <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] pb-2.5">
+                    <span
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                      style={{ backgroundColor: me.user.avatarColor }}
+                    >
+                      {me.user.fullName.slice(0, 1)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[var(--ink-primary)] truncate">
+                        {me.user.fullName}
+                      </div>
+                      <div className="flex items-center gap-1 text-[11px] text-[var(--accent)]">
+                        <ShieldCheck className="h-3 w-3" strokeWidth={1.75} />
+                        <span>{roleSummary}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {me.demoSwitcherEnabled && (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] px-1">
+                        <UserCog className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>تغییر سریع نقش دمو</span>
+                      </div>
+                      <select
+                        aria-label="تغییر سریع نقش دمو"
+                        value={me.user.username}
+                        onChange={(e) => {
+                          switchDemoUser(e.target.value);
+                          setProfileOpen(false);
+                        }}
+                        className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 text-xs text-[var(--ink-primary)] outline-none cursor-pointer"
+                      >
+                        {DEMO_ROLES.map((r) => (
+                          <option key={r.username} value={r.username}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1 pt-1">
+                    <button
+                      type="button"
+                      onClick={toggleTheme}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    >
+                      <span>{theme === "dark" ? "تغییر به تم روشن" : "تغییر به تم تاریک"}</span>
+                      {theme === "dark" ? (
+                        <Sun className="h-4 w-4 text-amber-400" strokeWidth={1.75} />
+                      ) : (
+                        <Moon className="h-4 w-4 text-[var(--ink-muted)]" strokeWidth={1.75} />
+                      )}
+                    </button>
+
+                    <Link
+                      href="/settings"
+                      onClick={() => setProfileOpen(false)}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                    >
+                      <span>تنظیمات، کلید AI و دعوت‌نامه</span>
+                      <Settings className="h-4 w-4 text-[var(--ink-muted)]" strokeWidth={1.75} />
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <span>خروج از حساب</span>
+                      <LogOut className="h-4 w-4" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+    </header>
+  );
+}

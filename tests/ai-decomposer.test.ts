@@ -103,4 +103,68 @@ describe("AI Goal-to-Tasks Decomposer", () => {
     expect(result.tasks).toHaveLength(2);
     expect(result.tasks[1].dependsOnTempId).toBe("t1");
   });
+
+  it("uses Secretary-configured configOverride even when env keys are unset", async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.AI_API_KEY;
+
+    const mockPayload = {
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  summary: "برنامه با کلید دبیر انجمن",
+                  tasks: [
+                    {
+                      tempId: "t1",
+                      title: "برنامه‌ریزی رویداد",
+                      description: "تعیین تیم اجرا",
+                      priority: "high",
+                      relativeDaysFromNow: 2,
+                      dependsOnTempId: null,
+                      subtasks: ["جلسه اول"],
+                    },
+                    {
+                      tempId: "t2",
+                      title: "انتشار فراخوان",
+                      description: "اطلاع‌رسانی عمومی",
+                      priority: "normal",
+                      relativeDaysFromNow: 4,
+                      dependsOnTempId: "t1",
+                      subtasks: ["پوستر"],
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(mockPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const result = await decomposeGoalToTasks({
+      goal: "برگزاری هکاتون پاییز",
+      bitName: "BitChallenge",
+      configOverride: {
+        provider: "gemini",
+        apiKey: "secretary-secret-key",
+        model: "gemini-2.5-flash",
+      },
+    });
+
+    expect(result.source).toBe("gemini");
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("key=secretary-secret-key"),
+      expect.anything()
+    );
+  });
 });

@@ -70,13 +70,17 @@ export function VelocityChart({ data }: { data: VelocityPoint[] }) {
               tickLine={false}
             />
             <Tooltip
+              cursor={{ stroke: "var(--border-strong)", strokeWidth: 1 }}
               contentStyle={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
                 borderRadius: "12px",
                 fontSize: "12px",
                 direction: "rtl",
+                color: "var(--ink-primary)",
               }}
+              itemStyle={{ color: "var(--ink-primary)" }}
+              labelStyle={{ color: "var(--ink-muted)" }}
               formatter={(value, name) => [
                 toPersianDigits(Number(value)),
                 name === "created" ? "ایجادشده" : "تکمیل‌شده",

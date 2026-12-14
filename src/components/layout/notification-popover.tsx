@@ -53,8 +53,8 @@ export function NotificationPopover() {
           setOpen((o) => !o);
           if (!open) load();
         }}
-        aria-label="اعلان‌ها"
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-muted)] hover:bg-[var(--bg-recessed)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+        aria-label="کارتابل اعلان‌ها"
+        className="relative flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
       >
         <Bell className="h-4 w-4" strokeWidth={1.75} />
         {unreadCount > 0 && (
@@ -102,8 +102,8 @@ export function NotificationPopover() {
                       key={n.id}
                       href={n.taskId ? `/tasks?focus=${n.taskId}` : "/tasks"}
                       onClick={() => setOpen(false)}
-                      className={`block px-4 py-3 hover:bg-[var(--bg-recessed)] transition-colors ${
-                        !n.isRead ? "bg-[var(--accent-soft)]/35" : ""
+                      className={`block px-4 py-3 hover:bg-[var(--bg-hover)] transition-colors ${
+                        !n.isRead ? "bg-[var(--accent-soft)]" : ""
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">

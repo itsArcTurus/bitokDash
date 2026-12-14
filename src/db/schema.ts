@@ -326,3 +326,19 @@ export const auditLogs = sqliteTable(
     index("audit_assoc_idx").on(table.associationId, table.createdAt),
   ]
 );
+
+export const aiSettings = sqliteTable("ai_settings", {
+  associationId: text("association_id")
+    .primaryKey()
+    .references(() => associations.id, { onDelete: "cascade" }),
+  provider: text("provider", { enum: ["gemini", "openai"] })
+    .notNull()
+    .default("gemini"),
+  apiKey: text("api_key").notNull().default(""),
+  baseUrl: text("base_url").notNull().default(""),
+  model: text("model").notNull().default(""),
+  updatedById: text("updated_by_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: text("updated_at").notNull(),
+});

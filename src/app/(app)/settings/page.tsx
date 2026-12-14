@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, CalendarClock, Copy, KeyRound, Link2, Plus } from "lucide-react";
+import { Building2, CalendarClock, Copy, KeyRound, Link2, Plus, Sparkles } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +40,17 @@ export default function SettingsPage() {
   const [inviteBitRole, setInviteBitRole] = useState("member");
   const [inviteMaxUses, setInviteMaxUses] = useState("20");
 
+  // Secretary-only AI API Key state
+  const [aiProvider, setAiProvider] = useState<"gemini" | "openai">("gemini");
+  const [aiApiKey, setAiApiKey] = useState("");
+  const [aiBaseUrl, setAiBaseUrl] = useState("");
+  const [aiModel, setAiModel] = useState("");
+  const [aiMaskedKey, setAiMaskedKey] = useState("");
+  const [aiHasKey, setAiHasKey] = useState(false);
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestMsg, setAiTestMsg] = useState<string | null>(null);
+
   const loadInvites = useCallback(async () => {
     if (!me?.permissions.canManageInvites) return;
     const res = await fetch("/api/invites", { cache: "no-store" });
@@ -49,9 +60,69 @@ export default function SettingsPage() {
     }
   }, [me?.permissions.canManageInvites]);
 
+  const loadAiSettings = useCallback(async () => {
+    if (!me?.permissions.isSecretary) return;
+    const res = await fetch("/api/settings/ai", { cache: "no-store" });
+    if (res.ok) {
+      const d = await res.json();
+      setAiProvider(d.provider === "openai" ? "openai" : "gemini");
+      setAiBaseUrl(d.baseUrl || "");
+      setAiModel(d.model || "");
+      setAiMaskedKey(d.maskedKey || "");
+      setAiHasKey(Boolean(d.hasDbKey || d.hasEnvKey));
+    }
+  }, [me?.permissions.isSecretary]);
+
   useEffect(() => {
     loadInvites();
-  }, [loadInvites]);
+    loadAiSettings();
+  }, [loadInvites, loadAiSettings]);
+
+  const saveAiSettings = async (e: React.FormEvent, clearKey = false) => {
+    e.preventDefault();
+    setAiSaving(true);
+    try {
+      const res = await fetch("/api/settings/ai", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: aiProvider,
+          apiKey: clearKey ? undefined : aiApiKey.trim() || undefined,
+          clearKey,
+          baseUrl: aiBaseUrl.trim(),
+          model: aiModel.trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        showToast(d.error || "ذخیره تنظیمات AI ناموفق بود.", "error");
+        return;
+      }
+      setAiApiKey("");
+      setAiMaskedKey(d.maskedKey || "");
+      setAiHasKey(Boolean(d.hasDbKey));
+      showToast(
+        clearKey ? "کلید API پاک شد." : "تنظیمات هوش مصنوعی با موفقیت ذخیره شد.",
+        "success"
+      );
+      await loadAiSettings();
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const testAiConnection = async () => {
+    setAiTesting(true);
+    setAiTestMsg(null);
+    try {
+      const res = await fetch("/api/settings/ai/test", { method: "POST" });
+      const d = await res.json();
+      setAiTestMsg(d.message || "بررسی انجام شد.");
+      showToast(d.message || "تست انجام شد.", d.ok ? "success" : "info");
+    } finally {
+      setAiTesting(false);
+    }
+  };
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,7 +221,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-4xl mx-auto">
       <div>
         <h1 className="text-xl font-bold text-[var(--ink-primary)]">
           تنظیمات، دوره‌ها، انجمن‌ها و لینک دعوت
@@ -159,6 +230,130 @@ export default function SettingsPage() {
           مدیریت حساب کاربری، ساخت فضای انجمن مستقل جدید و حفظ سوابق در تغییر دوره‌ها
         </p>
       </div>
+
+      {/* Secretary-only AI API Key Settings */}
+      {me?.permissions.isSecretary && (
+        <section
+          id="ai-settings"
+          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+              <h2 className="text-sm font-bold">
+                تنظیمات هوش مصنوعی و کلید API (مخصوص دبیر انجمن)
+              </h2>
+            </div>
+            <Badge
+              className={
+                aiHasKey
+                  ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
+                  : "bg-amber-500/10 text-amber-500 border-amber-500/30"
+              }
+            >
+              {aiHasKey ? `متصل (${aiMaskedKey || "از سرور"})` : "حالت آفلاین فارسی"}
+            </Badge>
+          </div>
+
+          <p className="text-xs leading-6 text-[var(--ink-muted)]">
+            کلید رایگان Google Gemini (از{" "}
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--accent)] hover:underline"
+            >
+              aistudio.google.com/apikey
+            </a>
+            ) یا یک سرویس رایگان سازگار با OpenAI مثل Groq / OpenRouter را اینجا وارد کنید. درخواست‌ها از سمت سرور Vercel ارسال می‌شوند تا اعضای داخل ایران بدون فیلترشکن از قابلیت «تبدیل هدف به تسک» استفاده کنند.
+          </p>
+
+          <form onSubmit={(e) => saveAiSettings(e, false)} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">ارائه‌دهنده (Provider)</label>
+                <select
+                  value={aiProvider}
+                  onChange={(e) => setAiProvider(e.target.value as "gemini" | "openai")}
+                  className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
+                >
+                  <option value="gemini">Google Gemini (رایگان — پیشنهادی)</option>
+                  <option value="openai">سرویس سازگار با OpenAI (Groq / OpenRouter)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  کلید API {aiMaskedKey ? `(فعلی: ${aiMaskedKey})` : ""}
+                </label>
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={aiApiKey}
+                  onChange={(e) => setAiApiKey(e.target.value)}
+                  placeholder={aiMaskedKey ? "برای تغییر، کلید جدید را وارد کنید" : "AIzaSy... یا gsk_..."}
+                  className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {aiProvider === "openai" && (
+                <div>
+                  <label className="block text-xs font-medium mb-1">Base URL</label>
+                  <input
+                    dir="ltr"
+                    value={aiBaseUrl}
+                    onChange={(e) => setAiBaseUrl(e.target.value)}
+                    placeholder="https://api.groq.com/openai/v1"
+                    className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-medium mb-1">نام مدل (اختیاری)</label>
+                <input
+                  dir="ltr"
+                  value={aiModel}
+                  onChange={(e) => setAiModel(e.target.value)}
+                  placeholder={
+                    aiProvider === "gemini" ? "gemini-2.5-flash" : "llama-3.3-70b-versatile"
+                  }
+                  className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            {aiTestMsg && (
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-3.5 py-2.5 text-xs text-[var(--ink-primary)]">
+                {aiTestMsg}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button type="submit" loading={aiSaving}>
+                ذخیره کلید و تنظیمات
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                loading={aiTesting}
+                onClick={testAiConnection}
+              >
+                تست اتصال
+              </Button>
+              {aiMaskedKey && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={(e) => saveAiSettings(e, true)}
+                >
+                  حذف کلید ذخیره‌شده
+                </Button>
+              )}
+            </div>
+          </form>
+        </section>
+      )}
 
       {/* Password & Profile */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">

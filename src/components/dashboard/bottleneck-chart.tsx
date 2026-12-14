@@ -81,13 +81,17 @@ export function BottleneckChart({
                   tick={{ fontSize: 11, fill: "var(--ink-primary)" }}
                 />
                 <Tooltip
+                  cursor={{ fill: "var(--chart-hover)" }}
                   contentStyle={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-hairline)",
                     borderRadius: "12px",
                     fontSize: "12px",
                     direction: "rtl",
+                    color: "var(--ink-primary)",
                   }}
+                  itemStyle={{ color: "var(--ink-primary)" }}
+                  labelStyle={{ color: "var(--ink-muted)" }}
                   formatter={(v) => [toPersianDigits(Number(v)), "تعداد تسک"]}
                 />
                 <Bar

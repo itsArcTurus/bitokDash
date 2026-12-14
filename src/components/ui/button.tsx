@@ -17,9 +17,9 @@ const VARIANT_CLASSES: Record<Variant, string> = {
   secondary:
     "bg-[var(--bg-recessed)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)]",
   outline:
-    "bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-recessed)] border border-[var(--border-hairline)]",
+    "bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)]",
   ghost:
-    "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-recessed)] border border-transparent",
+    "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-transparent",
   danger:
     "bg-rose-600 text-white hover:bg-rose-700 border border-transparent",
 };

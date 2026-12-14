@@ -9,7 +9,7 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
-import { Drawer } from "@/components/ui/drawer";
+import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -283,26 +283,27 @@ export function TaskDetailDrawer({
 
   return (
     <>
-      <Drawer
+      <Modal
         open={Boolean(taskId)}
         onClose={onClose}
         title={task?.title ?? "جزئیات تسک"}
         subtitle={
           task ? `${task.bitName} · ایجاد توسط ${task.creatorName}` : undefined
         }
-        headerExtra={
-          canManageTask && task && !task.deletedAt ? (
+        maxWidthClass="max-w-3xl"
+      >
+        {canManageTask && task && !task.deletedAt && (
+          <div className="flex justify-end mb-3">
             <button
               type="button"
               onClick={handleSoftDelete}
-              title="انتقال به حذف‌شده‌ها"
-              className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-2.5 py-1 text-xs text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
             >
-              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>انتقال به حذف‌شده‌ها</span>
             </button>
-          ) : null
-        }
-      >
+          </div>
+        )}
         {loading || !task ? (
           <div className="space-y-4">
             <Skeleton className="h-10 rounded-xl" />
@@ -728,7 +729,7 @@ export function TaskDetailDrawer({
             </div>
           </div>
         )}
-      </Drawer>
+      </Modal>
 
       <TransitionReasonModal
         open={Boolean(reasonModalTarget)}

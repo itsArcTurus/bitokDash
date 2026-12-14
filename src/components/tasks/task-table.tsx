@@ -61,7 +61,7 @@ export function TaskTable({
               return (
                 <tr
                   key={t.id}
-                  className="hover:bg-[var(--bg-recessed)]/45 transition-colors"
+                  className="hover:bg-[var(--bg-hover)] transition-colors"
                 >
                   <td className="px-3 py-3">
                     <button

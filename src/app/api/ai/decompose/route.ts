@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bits, tags } from "@/db/schema";
+import { aiSettings, bits, tags } from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 import { decomposeGoalToTasks } from "@/lib/ai-decomposer";
 
@@ -51,12 +51,25 @@ export async function POST(req: Request) {
     tagName = t?.name;
   }
 
+  const [savedAi] = await db
+    .select()
+    .from(aiSettings)
+    .where(eq(aiSettings.associationId, ctx.association.id));
+
   const result = await decomposeGoalToTasks({
     goal: parsed.data.goal,
     bitName: bit.name,
     bitDescription: bit.description,
     eventTagName: tagName,
     targetDeadline: parsed.data.targetDeadline ?? undefined,
+    configOverride: savedAi?.apiKey
+      ? {
+          provider: savedAi.provider,
+          apiKey: savedAi.apiKey,
+          baseUrl: savedAi.baseUrl,
+          model: savedAi.model,
+        }
+      : undefined,
   });
 
   return jsonOk(result);

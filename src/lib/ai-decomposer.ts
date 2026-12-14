@@ -219,6 +219,13 @@ function buildFallbackBreakdown(input: {
   };
 }
 
+export interface AiConfigOverride {
+  provider?: "gemini" | "openai";
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}
+
 export async function decomposeGoalToTasks(input: {
   goal: string;
   bitName: string;
@@ -226,6 +233,7 @@ export async function decomposeGoalToTasks(input: {
   eventTagName?: string;
   targetDeadline?: string;
   existingMembers?: string[];
+  configOverride?: AiConfigOverride;
 }): Promise<DecomposeResult> {
   const systemPrompt = `تو یک مدیر فنی و برنامه‌ریز اجرایی حرفه‌ای برای انجمن‌های علمی دانشجویی (سامانه بیتوک) هستی.
 کاربر یک هدف کلی یا مسئله به تو می‌دهد و تو باید آن را به ۴ تا ۷ تسک عملیاتی، شفاف، بدون بوروکراسی و کاملاً به زبان فارسی تبدیل کنی.
@@ -252,14 +260,34 @@ ${input.targetDeadline ? `ددلاین هدف نهایی: ${input.targetDeadline
 هدف یا مسئله:
 ${input.goal}`;
 
-  const provider = (process.env.AI_PROVIDER || "gemini").toLowerCase();
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const openAiBase = process.env.AI_BASE_URL?.trim();
-  const openAiKey = process.env.AI_API_KEY?.trim();
+  const override = input.configOverride;
+  const provider = (
+    override?.provider ||
+    process.env.AI_PROVIDER ||
+    "gemini"
+  ).toLowerCase();
+  const overrideKey = override?.apiKey?.trim();
+  const geminiKey =
+    overrideKey && provider === "gemini"
+      ? overrideKey
+      : process.env.GEMINI_API_KEY?.trim();
+  const openAiBase =
+    override?.baseUrl?.trim() ||
+    process.env.AI_BASE_URL?.trim() ||
+    (provider === "openai" && overrideKey
+      ? "https://api.groq.com/openai/v1"
+      : undefined);
+  const openAiKey =
+    overrideKey && provider === "openai"
+      ? overrideKey
+      : process.env.AI_API_KEY?.trim();
 
   try {
     if (provider === "gemini" && geminiKey) {
-      const model = process.env.AI_MODEL?.trim() || "gemini-2.5-flash";
+      const model =
+        override?.model?.trim() ||
+        process.env.AI_MODEL?.trim() ||
+        "gemini-2.5-flash";
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(
@@ -301,7 +329,10 @@ ${input.goal}`;
         }
       }
     } else if (openAiBase && openAiKey) {
-      const model = process.env.AI_MODEL?.trim() || "llama-3.3-70b-versatile";
+      const model =
+        override?.model?.trim() ||
+        process.env.AI_MODEL?.trim() ||
+        "llama-3.3-70b-versatile";
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
       const endpoint = `${openAiBase.replace(/\/$/, "")}/chat/completions`;

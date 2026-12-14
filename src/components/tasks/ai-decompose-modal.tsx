@@ -231,6 +231,14 @@ export function AiDecomposeModal({
                   : `هوش مصنوعی (${source})`}
               </span>
             </div>
+            {source === "fallback" && me?.permissions.isSecretary && (
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-3 py-2 text-[11px] text-[var(--ink-muted)] flex items-center justify-between gap-2">
+                <span>کلید API هوش مصنوعی ثبت نشده است؛ برای اتصال به Gemini رایگان به تنظیمات بروید.</span>
+                <a href="/settings#ai-settings" className="text-[var(--accent)] font-semibold hover:underline shrink-0">
+                  تنظیم کلید API
+                </a>
+              </div>
+            )}
 
             <div className="space-y-2.5">
               {proposals.map((p, idx) => (

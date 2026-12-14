@@ -68,13 +68,17 @@ export function WorkloadChart({
               tickLine={false}
             />
             <Tooltip
+              cursor={{ fill: "var(--chart-hover)" }}
               contentStyle={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
                 borderRadius: "12px",
                 fontSize: "12px",
                 direction: "rtl",
+                color: "var(--ink-primary)",
               }}
+              itemStyle={{ color: "var(--ink-primary)" }}
+              labelStyle={{ color: "var(--ink-muted)" }}
               formatter={(value, name) => {
                 const labels: Record<string, string> = {
                   completedCount: "تکمیل‌شده",
