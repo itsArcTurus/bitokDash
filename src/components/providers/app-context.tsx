@@ -1,0 +1,162 @@
+"use client";
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+export interface AppBit {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  color: string;
+  icon: string;
+  isArchived: boolean;
+}
+
+export interface AppMember {
+  id: string;
+  username: string;
+  fullName: string;
+  avatarColor: string;
+  associationRole: "secretary" | "member";
+  bitRoles: Array<{ bitId: string; role: "coordinator" | "member" | "mentor" }>;
+}
+
+export interface AppTerm {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string | null;
+  isActive: boolean;
+}
+
+export interface AppAssociation {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  role: "secretary" | "member";
+}
+
+export interface AppMeContext {
+  user: {
+    id: string;
+    username: string;
+    fullName: string;
+    email: string;
+    avatarColor: string;
+    mustChangePassword: boolean;
+  };
+  association: AppAssociation;
+  associations: AppAssociation[];
+  terms: AppTerm[];
+  activeTerm: AppTerm | null;
+  demoSwitcherEnabled: boolean;
+  permissions: {
+    associationRole: "secretary" | "member";
+    isSecretary: boolean;
+    coordinatedBitIds: string[];
+    memberBitIds: string[];
+    mentorBitIds: string[];
+    canManageBits: boolean;
+    canManageTerms: boolean;
+    canManageInvites: boolean;
+    canViewAnyWorkload: boolean;
+  };
+  bits: AppBit[];
+  members: AppMember[];
+}
+
+interface AppContextValue {
+  me: AppMeContext | null;
+  loading: boolean;
+  selectedTermId: string | null;
+  setSelectedTermId: (termId: string) => void;
+  refreshMe: () => Promise<void>;
+  switchAssociation: (id: string) => Promise<void>;
+  switchDemoUser: (username: string) => Promise<void>;
+}
+
+const AppContext = createContext<AppContextValue>({
+  me: null,
+  loading: true,
+  selectedTermId: null,
+  setSelectedTermId: () => {},
+  refreshMe: async () => {},
+  switchAssociation: async () => {},
+  switchDemoUser: async () => {},
+});
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const [me, setMe] = useState<AppMeContext | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedTermId, setSelectedTermId] = useState<string | null>(null);
+
+  const refreshMe = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (!res.ok) return;
+      const data: AppMeContext = await res.json();
+      setMe(data);
+      setSelectedTermId((prev) => {
+        if (prev && data.terms.some((t) => t.id === prev)) return prev;
+        return data.activeTerm?.id ?? data.terms[0]?.id ?? null;
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    refreshMe();
+  }, [refreshMe]);
+
+  const switchAssociation = async (id: string) => {
+    const res = await fetch(`/api/associations/${id}/switch`, {
+      method: "POST",
+    });
+    if (res.ok) {
+      setSelectedTermId(null);
+      await refreshMe();
+      router.refresh();
+    }
+  };
+
+  const switchDemoUser = async (username: string) => {
+    const res = await fetch("/api/auth/demo-switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+    });
+    if (res.ok) {
+      setSelectedTermId(null);
+      await refreshMe();
+      router.refresh();
+    }
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        me,
+        loading,
+        selectedTermId,
+        setSelectedTermId,
+        refreshMe,
+        switchAssociation,
+        switchDemoUser,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  return useContext(AppContext);
+}
