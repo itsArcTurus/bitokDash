@@ -1,0 +1,106 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { decomposeGoalToTasks } from "@/lib/ai-decomposer";
+
+describe("AI Goal-to-Tasks Decomposer", () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
+  it("returns structured Persian fallback tasks when no API key is configured", async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.AI_API_KEY;
+    delete process.env.AI_BASE_URL;
+
+    const result = await decomposeGoalToTasks({
+      goal: "برگزاری مسابقه برنامه‌نویسی پاییزه و اطلاع‌رسانی در دانشکده",
+      bitName: "BitChallenge",
+      eventTagName: "مسابقه بیت‌چلنج",
+    });
+
+    expect(result.source).toBe("fallback");
+    expect(result.tasks.length).toBeGreaterThanOrEqual(4);
+    expect(result.tasks.some((t) => Boolean(t.dependsOnTempId))).toBe(true);
+    for (const task of result.tasks) {
+      expect(task.title.length).toBeGreaterThan(3);
+      expect(["low", "normal", "high"]).toContain(task.priority);
+      expect(task.subtasks.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("falls back gracefully when external AI endpoint fails or returns invalid JSON", async () => {
+    process.env.AI_PROVIDER = "gemini";
+    process.env.GEMINI_API_KEY = "fake-key";
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("not-valid-json{{{", { status: 200 })
+    );
+
+    const result = await decomposeGoalToTasks({
+      goal: "راه‌اندازی پورتال جدید انجمن",
+      bitName: "ZeroBit",
+    });
+
+    expect(result.source).toBe("fallback");
+    expect(result.tasks.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("parses valid Gemini JSON response and strips cyclic dependencies", async () => {
+    process.env.AI_PROVIDER = "gemini";
+    process.env.GEMINI_API_KEY = "fake-key";
+
+    const mockPayload = {
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  summary: "برنامه اجرایی ۳ مرحله‌ای برای کارگاه",
+                  tasks: [
+                    {
+                      tempId: "t1",
+                      title: "هماهنگی مدرس و سرفصل کارگاه",
+                      description: "تعیین سرفصل‌ها و زمان‌بندی دقیق",
+                      priority: "high",
+                      relativeDaysFromNow: 3,
+                      dependsOnTempId: null,
+                      subtasks: ["تماس با مدرس", "تایید سرفصل"],
+                    },
+                    {
+                      tempId: "t2",
+                      title: "انتشار فرم ثبت‌نام و پوستر",
+                      description: "آماده‌سازی لینک ثبت‌نام پس از تایید سرفصل",
+                      priority: "normal",
+                      relativeDaysFromNow: 6,
+                      dependsOnTempId: "t1",
+                      subtasks: ["ساخت فرم"],
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(mockPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const result = await decomposeGoalToTasks({
+      goal: "برگزاری کارگاه داکر",
+      bitName: "BitRoad",
+    });
+
+    expect(result.source).toBe("gemini");
+    expect(result.tasks).toHaveLength(2);
+    expect(result.tasks[1].dependsOnTempId).toBe("t1");
+  });
+});
