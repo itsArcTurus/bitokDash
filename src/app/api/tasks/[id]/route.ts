@@ -1,0 +1,214 @@
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { comments, subtasks, tasks, taskTags, users } from "@/db/schema";
+import {
+  ensureActiveTermOrThrow,
+  getAuthedContextWithPerms,
+  jsonErr,
+  jsonOk,
+} from "@/lib/api-helpers";
+import { createNotification, logAudit } from "@/lib/audit";
+import { getHydratedTasks } from "@/lib/task-queries";
+
+const PatchTaskSchema = z.object({
+  title: z.string().trim().min(2).max(160).optional(),
+  description: z.string().trim().max(2000).optional(),
+  priority: z.enum(["low", "normal", "high"]).optional(),
+  assigneeId: z.string().nullable().optional(),
+  deadline: z.string().nullable().optional(),
+  bitId: z.string().optional(),
+  position: z.number().int().optional(),
+  tagIds: z.array(z.string()).optional(),
+});
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const ctx = await getAuthedContextWithPerms();
+  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+
+  const { id } = await params;
+  const all = await getHydratedTasks({
+    associationId: ctx.association.id,
+    includeDeleted: true,
+  });
+  const task = all.find((t) => t.id === id);
+  if (!task) return jsonErr("تسک یافت نشد.", 404);
+
+  const taskSubtasks = await db
+    .select()
+    .from(subtasks)
+    .where(eq(subtasks.taskId, id))
+    .orderBy(asc(subtasks.position), asc(subtasks.createdAt));
+
+  const taskComments = await db
+    .select({
+      id: comments.id,
+      content: comments.content,
+      kind: comments.kind,
+      createdAt: comments.createdAt,
+      authorId: comments.authorId,
+      authorName: users.fullName,
+      authorAvatarColor: users.avatarColor,
+    })
+    .from(comments)
+    .innerJoin(users, eq(users.id, comments.authorId))
+    .where(eq(comments.taskId, id))
+    .orderBy(asc(comments.createdAt));
+
+  const dependents = all
+    .filter((t) => t.blockedByTaskId === id && !t.deletedAt)
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      bitName: t.bitName,
+      assigneeName: t.assigneeName,
+    }));
+
+  return jsonOk({
+    task,
+    subtasks: taskSubtasks,
+    comments: taskComments,
+    dependents,
+  });
+}
+
+export async function PATCH(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const ctx = await getAuthedContextWithPerms();
+  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+
+  const { id } = await params;
+  const [existing] = await db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.id, id), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
+  if (!existing) return jsonErr("تسک یافت نشد.", 404);
+
+  const termGuard = await ensureActiveTermOrThrow(existing.termId, ctx.association.id);
+  if (!termGuard.ok) return jsonErr(termGuard.error, termGuard.status);
+
+  const body = await req.json();
+  const parsed = PatchTaskSchema.safeParse(body);
+  if (!parsed.success) return jsonErr("ورودی ویرایش معتبر نیست.", 400);
+
+  // Bit Members can claim an unassigned task in their own bit
+  const keys = Object.keys(parsed.data);
+  const isSelfClaimOnly =
+    keys.length === 1 &&
+    keys[0] === "assigneeId" &&
+    parsed.data.assigneeId === ctx.user.id &&
+    ctx.permissions.canClaimUnassignedTask(existing);
+
+  if (!isSelfClaimOnly && !ctx.permissions.canEditTask(existing, ctx.user.id)) {
+    return jsonErr("عدم دسترسی به ویرایش این تسک.", 403);
+  }
+
+  const now = new Date().toISOString();
+  const { tagIds, ...fields } = parsed.data;
+
+  await db
+    .update(tasks)
+    .set({ ...fields, updatedAt: now })
+    .where(eq(tasks.id, id));
+
+  if (tagIds !== undefined) {
+    await db.delete(taskTags).where(eq(taskTags.taskId, id));
+    if (tagIds.length > 0) {
+      await db.insert(taskTags).values(tagIds.map((tagId) => ({ taskId: id, tagId })));
+    }
+  }
+
+  if (
+    parsed.data.assigneeId &&
+    parsed.data.assigneeId !== existing.assigneeId &&
+    parsed.data.assigneeId !== ctx.user.id
+  ) {
+    await createNotification({
+      associationId: ctx.association.id,
+      userId: parsed.data.assigneeId,
+      type: "assigned",
+      taskId: id,
+      title: "تسک جدید به شما واگذار شد",
+      body: `تسک «${parsed.data.title ?? existing.title}» به شما سپرده شد.`,
+    });
+  }
+
+  if (parsed.data.assigneeId !== undefined && parsed.data.assigneeId !== existing.assigneeId) {
+    await logAudit({
+      associationId: ctx.association.id,
+      actorId: ctx.user.id,
+      entityType: "task",
+      entityId: id,
+      action: "task.assignee_changed",
+      metadata: { title: existing.title, assigneeId: parsed.data.assigneeId },
+    });
+  }
+
+  return jsonOk({ ok: true });
+}
+
+export async function DELETE(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const ctx = await getAuthedContextWithPerms();
+  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+
+  const { id } = await params;
+  const [existing] = await db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.id, id), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
+  if (!existing) return jsonErr("تسک یافت نشد.", 404);
+
+  if (!ctx.permissions.canRestoreTask(existing.bitId)) {
+    return jsonErr("فقط دبیر یا کوردینیتور بیت می‌تواند تسک را حذف کند.", 403);
+  }
+
+  const now = new Date().toISOString();
+  await db
+    .update(tasks)
+    .set({ deletedAt: now, deletedById: ctx.user.id, updatedAt: now })
+    .where(eq(tasks.id, id));
+
+  // Notify assignees of tasks blocked by this deleted task
+  const waiting = await db
+    .select()
+    .from(tasks)
+    .where(
+      and(
+        eq(tasks.associationId, ctx.association.id),
+        eq(tasks.blockedByTaskId, id),
+        isNull(tasks.deletedAt)
+      )
+    );
+  for (const w of waiting) {
+    if (w.assigneeId) {
+      await createNotification({
+        associationId: ctx.association.id,
+        userId: w.assigneeId,
+        type: "unblocked",
+        taskId: w.id,
+        title: "تسک مسدودکننده حذف شد",
+        body: `تسک پیش‌نیاز «${existing.title}» به حذف‌شده‌ها منتقل شد؛ وضعیت تسک «${w.title}» را بررسی کنید.`,
+      });
+    }
+  }
+
+  await logAudit({
+    associationId: ctx.association.id,
+    actorId: ctx.user.id,
+    entityType: "task",
+    entityId: id,
+    action: "task.soft_deleted",
+    metadata: { title: existing.title },
+  });
+
+  return jsonOk({ ok: true });
+}
