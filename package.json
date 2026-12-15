@@ -4,12 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build",
+    "build": "tsx src/db/init-on-build.ts && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:push": "drizzle-kit push",
+    "db:init": "tsx src/db/init-on-build.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:prod": "tsx src/db/seed-production.ts"
   },
