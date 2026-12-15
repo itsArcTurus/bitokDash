@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "./index";
 import {
   associations,
@@ -11,11 +11,14 @@ import {
   inviteLinks,
   tags,
   tasks,
+  taskDependencies,
   taskTags,
   subtasks,
   comments,
   notifications,
   auditLogs,
+  meetings,
+  meetingAttendees,
 } from "./schema";
 
 function daysOffsetISO(days: number, hour = 14): string {
@@ -1234,7 +1237,232 @@ export async function seedDatabase(forceReset = false) {
     },
   ]);
 
+  await seedDependenciesAndMeetingsIfEmpty();
+
   console.log("Bitok database seeded successfully!");
+}
+
+export async function seedDependenciesAndMeetingsIfEmpty() {
+  const [assocRow] = await db
+    .select({ id: associations.id })
+    .from(associations)
+    .where(eq(associations.id, "assoc-bitok"));
+  if (!assocRow) return;
+
+  const [termRow] = await db
+    .select({ id: terms.id })
+    .from(terms)
+    .where(eq(terms.id, "term-bitok-fall"));
+  if (!termRow) return;
+
+  const now = new Date().toISOString();
+
+  // 1. Seed Task Dependencies if empty
+  const [depCountRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(taskDependencies);
+  if (Number(depCountRow?.count ?? 0) === 0) {
+    const existingTasks = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(eq(tasks.associationId, "assoc-bitok"));
+    const taskIdSet = new Set(existingTasks.map((t) => t.id));
+
+    const candidateDeps: Array<{ taskId: string; dependsOnTaskId: string }> = [
+      // BitChallenge Fall Event DAG
+      { taskId: "task-1", dependsOnTaskId: "task-16" },
+      { taskId: "task-2", dependsOnTaskId: "task-1" },
+      { taskId: "task-3", dependsOnTaskId: "task-2" },
+      { taskId: "task-8", dependsOnTaskId: "task-3" },
+      { taskId: "task-9", dependsOnTaskId: "task-3" },
+      { taskId: "task-5", dependsOnTaskId: "task-16" },
+      { taskId: "task-6", dependsOnTaskId: "task-5" },
+      { taskId: "task-12", dependsOnTaskId: "task-4" },
+      { taskId: "task-4", dependsOnTaskId: "task-23" },
+      { taskId: "task-13", dependsOnTaskId: "task-2" },
+      // Backend Bootcamp DAG
+      { taskId: "task-7", dependsOnTaskId: "task-20" },
+      { taskId: "task-10", dependsOnTaskId: "task-22" },
+      { taskId: "task-11", dependsOnTaskId: "task-22" },
+      { taskId: "task-15", dependsOnTaskId: "task-11" },
+      { taskId: "task-22", dependsOnTaskId: "task-20" },
+      // Portal v2 DAG
+      { taskId: "task-24", dependsOnTaskId: "task-21" },
+      { taskId: "task-14", dependsOnTaskId: "task-24" },
+    ];
+
+    const validDeps = candidateDeps
+      .filter((d) => taskIdSet.has(d.taskId) && taskIdSet.has(d.dependsOnTaskId))
+      .map((d) => ({
+        taskId: d.taskId,
+        dependsOnTaskId: d.dependsOnTaskId,
+        createdAt: now,
+      }));
+
+    if (validDeps.length > 0) {
+      await db.insert(taskDependencies).values(validDeps).onConflictDoNothing();
+    }
+  }
+
+  // 2. Seed Internal Meetings if empty
+  const [meetCountRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(meetings);
+  if (Number(meetCountRow?.count ?? 0) === 0) {
+    const meetingAt = (daysOffset: number, hour: number, minute = 0) => {
+      const d = new Date();
+      d.setDate(d.getDate() + daysOffset);
+      d.setHours(hour, minute, 0, 0);
+      return d.toISOString();
+    };
+
+    const assocMembers = await db
+      .select({ userId: associationMemberships.userId })
+      .from(associationMemberships)
+      .where(eq(associationMemberships.associationId, "assoc-bitok"));
+
+    const challengeMembers = await db
+      .select({ userId: bitMemberships.userId })
+      .from(bitMemberships)
+      .where(eq(bitMemberships.bitId, "bit-challenge"));
+
+    const roadMembers = await db
+      .select({ userId: bitMemberships.userId })
+      .from(bitMemberships)
+      .where(eq(bitMemberships.bitId, "bit-road"));
+
+    const mediaMembers = await db
+      .select({ userId: bitMemberships.userId })
+      .from(bitMemberships)
+      .where(eq(bitMemberships.bitId, "bit-media"));
+
+    const seedMeetings = [
+      {
+        id: "meet-council-today",
+        associationId: "assoc-bitok",
+        termId: "term-bitok-fall",
+        bitId: null,
+        tagId: "tag-challenge-fall",
+        title: "جلسه هماهنگی هفتگی شورای دبیران",
+        description: "مرور وضعیت مسیر بحرانی رویدادهای ترم و رفع گلوگاه مجوز سالن",
+        location: "اتاق شورا — دانشکده کامپیوتر",
+        startsAt: meetingAt(0, 17, 0),
+        durationMinutes: 60,
+        audienceType: "association" as const,
+        createdById: "user-mahdi",
+        createdAt: daysOffsetISO(-2),
+        updatedAt: now,
+        attendeeIds: assocMembers.map((m) => m.userId),
+      },
+      {
+        id: "meet-challenge-today",
+        associationId: "assoc-bitok",
+        termId: "term-bitok-fall",
+        bitId: "bit-challenge",
+        tagId: "tag-challenge-fall",
+        title: "جلسه فنی بررسی سوالات و داوری بیت‌چلنج",
+        description: "بازبینی نهایی تست‌کیس‌های مرزی و زمان‌بندی Dry Run با منتورها",
+        location: "https://meet.google.com/bitok-challenge",
+        startsAt: meetingAt(0, 19, 30),
+        durationMinutes: 45,
+        audienceType: "bit" as const,
+        createdById: "user-sara",
+        createdAt: daysOffsetISO(-1),
+        updatedAt: now,
+        attendeeIds: Array.from(
+          new Set([
+            "user-mahdi",
+            "user-sara",
+            ...challengeMembers.map((m) => m.userId),
+          ])
+        ),
+      },
+      {
+        id: "meet-bootcamp-tomorrow",
+        associationId: "assoc-bitok",
+        termId: "term-bitok-fall",
+        bitId: "bit-road",
+        tagId: "tag-bootcamp-backend",
+        title: "هم‌اندیشی سرفصل‌های بوت‌کمپ بک‌اند",
+        description: "بازتوزیع اسلایدهای جلسه سوم و هماهنگی منتورینگ تیم‌ها",
+        location: "لابی کتابخانه مرکزی",
+        startsAt: meetingAt(1, 16, 0),
+        durationMinutes: 60,
+        audienceType: "bit" as const,
+        createdById: "user-amir",
+        createdAt: daysOffsetISO(-1),
+        updatedAt: now,
+        attendeeIds: Array.from(
+          new Set(["user-mahdi", "user-amir", ...roadMembers.map((m) => m.userId)])
+        ),
+      },
+      {
+        id: "meet-media-upcoming",
+        associationId: "assoc-bitok",
+        termId: "term-bitok-fall",
+        bitId: "bit-media",
+        tagId: "tag-challenge-fall",
+        title: "بررسی نهایی کمپین رسانه‌ای مسابقه",
+        description: "هماهنگی پوستر شمارش معکوس و پیگیری لوگوی حامیان مالی",
+        location: "آنلاین — دیسکورد انجمن",
+        startsAt: meetingAt(3, 18, 0),
+        durationMinutes: 45,
+        audienceType: "bit" as const,
+        createdById: "user-zahra",
+        createdAt: now,
+        updatedAt: now,
+        attendeeIds: Array.from(
+          new Set(["user-mahdi", "user-zahra", ...mediaMembers.map((m) => m.userId)])
+        ),
+      },
+    ];
+
+    for (const m of seedMeetings) {
+      await db.insert(meetings).values({
+        id: m.id,
+        associationId: m.associationId,
+        termId: m.termId,
+        bitId: m.bitId,
+        tagId: m.tagId,
+        title: m.title,
+        description: m.description,
+        location: m.location,
+        startsAt: m.startsAt,
+        durationMinutes: m.durationMinutes,
+        audienceType: m.audienceType,
+        createdById: m.createdById,
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+      });
+
+      if (m.attendeeIds.length > 0) {
+        await db.insert(meetingAttendees).values(
+          m.attendeeIds.map((uid) => ({
+            meetingId: m.id,
+            userId: uid,
+            status: uid === m.createdById ? ("accepted" as const) : ("invited" as const),
+          }))
+        );
+
+        const notifyIds = m.attendeeIds.filter((uid) => uid !== m.createdById);
+        if (notifyIds.length > 0) {
+          await db.insert(notifications).values(
+            notifyIds.map((uid) => ({
+              id: `notif-${m.id}-${uid}`,
+              associationId: m.associationId,
+              userId: uid,
+              type: "meeting" as const,
+              taskId: null,
+              title: `دعوت به جلسه: ${m.title}`,
+              body: `مکان: ${m.location}`,
+              isRead: false,
+              createdAt: now,
+            }))
+          );
+        }
+      }
+    }
+  }
 }
 
 if (require.main === module) {

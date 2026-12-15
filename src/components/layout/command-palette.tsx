@@ -7,10 +7,13 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  CalendarClock,
+  CalendarPlus,
   Check,
   CheckCircle2,
   CheckSquare,
   FileBarChart2,
+  Home,
   KeyRound,
   LayoutDashboard,
   Layers,
@@ -298,6 +301,20 @@ export function CommandPalette({
       });
     }
 
+    if (me?.permissions.canCreateAnyMeeting) {
+      list.push({
+        id: "act-new-meeting",
+        group: "عملیات سریع",
+        label: "تنظیم جلسه داخلی جدید",
+        hint: "جلسات و تقویم",
+        icon: CalendarPlus,
+        run: () => {
+          onClose();
+          router.push("/meetings?new=1");
+        },
+      });
+    }
+
     if (me?.permissions.canManageInvites) {
       list.push({
         id: "act-quick-invite",
@@ -465,7 +482,10 @@ export function CommandPalette({
 
     // 7. Pages
     const pages = [
-      { href: "/", label: "داشبورد مدیریتی", icon: LayoutDashboard },
+      { href: "/", label: "خانه (برنامه امروز و رویدادها)", icon: Home },
+      { href: "/dashboard", label: "داشبورد تحلیلی زنده", icon: LayoutDashboard },
+      { href: "/meetings", label: "جلسات داخلی و تقویم شمسی", icon: CalendarClock },
+      { href: "/tags", label: "رویدادها و مسیر بحرانی", icon: Tag },
       {
         href: "/tasks",
         label: "فضای کار تسک‌ها (کانبان / جدول / تقویم)",
@@ -473,7 +493,6 @@ export function CommandPalette({
       },
       { href: "/members", label: "لیست اعضای انجمن", icon: Users },
       { href: "/bits", label: "بیت‌ها و تیم‌های تخصصی", icon: Layers },
-      { href: "/tags", label: "رویدادها و تگ‌ها", icon: Tag },
       {
         href: "/reports",
         label: "گزارش شورا و تاریخچه تغییرات",

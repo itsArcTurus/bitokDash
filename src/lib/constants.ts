@@ -34,8 +34,16 @@ export const NOTIFICATION_TYPES = [
   "request_resolved",
   "unblocked",
   "overdue",
+  "meeting",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+export const MEETING_AUDIENCE_TYPES = [
+  "association",
+  "bit",
+  "custom",
+] as const;
+export type MeetingAudienceType = (typeof MEETING_AUDIENCE_TYPES)[number];
 
 export const BLOCK_CATEGORIES = [
   { id: "task_dependency", label: "وابستگی به تسک دیگر" },

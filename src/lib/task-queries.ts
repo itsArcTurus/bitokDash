@@ -5,6 +5,7 @@ import {
   comments,
   subtasks,
   tags,
+  taskDependencies,
   tasks,
   taskTags,
   users,
@@ -54,6 +55,8 @@ export interface HydratedTask {
   subtasksTotal: number;
   subtasksDone: number;
   commentsCount: number;
+  dependsOnTaskIds: string[];
+  dependentTaskIds: string[];
 }
 
 export async function getHydratedTasks(opts: {
@@ -121,15 +124,48 @@ export async function getHydratedTasks(opts: {
     .from(comments)
     .where(inArray(comments.taskId, taskIds));
 
+  let rawDependencies: Array<{ taskId: string; dependsOnTaskId: string }> = [];
+  try {
+    rawDependencies = await db
+      .select({
+        taskId: taskDependencies.taskId,
+        dependsOnTaskId: taskDependencies.dependsOnTaskId,
+      })
+      .from(taskDependencies)
+      .where(inArray(taskDependencies.taskId, taskIds));
+  } catch {
+    rawDependencies = [];
+  }
+
   // Build map across all term tasks (even completed blockers) for blocker resolution
   const rawTaskMap = new Map(rawTasks.map((t) => [t.id, t]));
   const dependentsCountMap = new Map<string, number>();
+  const dependsOnMap = new Map<string, Set<string>>();
+  const dependentsIdMap = new Map<string, Set<string>>();
+
+  const registerDep = (taskId: string, prereqId: string) => {
+    if (!taskId || !prereqId || taskId === prereqId) return;
+    if (!dependsOnMap.has(taskId)) dependsOnMap.set(taskId, new Set());
+    dependsOnMap.get(taskId)!.add(prereqId);
+    if (!dependentsIdMap.has(prereqId)) dependentsIdMap.set(prereqId, new Set());
+    dependentsIdMap.get(prereqId)!.add(taskId);
+  };
+
+  for (const dep of rawDependencies) {
+    if (rawTaskMap.has(dep.dependsOnTaskId)) {
+      registerDep(dep.taskId, dep.dependsOnTaskId);
+    }
+  }
+
   for (const t of rawTasks) {
-    if (t.blockedByTaskId && !t.deletedAt && t.status === "blocked") {
-      dependentsCountMap.set(
-        t.blockedByTaskId,
-        (dependentsCountMap.get(t.blockedByTaskId) ?? 0) + 1
-      );
+    if (t.blockedByTaskId && !t.deletedAt) {
+      registerDep(t.id, t.blockedByTaskId);
+      if (t.status === "blocked") {
+        dependentsCountMap.set(
+          t.blockedByTaskId,
+          (dependentsCountMap.get(t.blockedByTaskId) ?? 0) + 1
+        );
+      }
     }
   }
 
@@ -196,6 +232,8 @@ export async function getHydratedTasks(opts: {
       subtasksTotal: tSubs.length,
       subtasksDone: tSubs.filter((s) => s.isCompleted).length,
       commentsCount: tCommentsCount,
+      dependsOnTaskIds: Array.from(dependsOnMap.get(t.id) ?? []),
+      dependentTaskIds: Array.from(dependentsIdMap.get(t.id) ?? []),
     };
   });
 }

@@ -69,6 +69,7 @@ export interface AppMeContext {
     canManageTerms: boolean;
     canManageInvites: boolean;
     canViewAnyWorkload: boolean;
+    canCreateAnyMeeting: boolean;
   };
   bits: AppBit[];
   members: AppMember[];

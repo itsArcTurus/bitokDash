@@ -117,6 +117,7 @@ export async function GET() {
       canManageTerms: ctx.permissions.canManageTerms,
       canManageInvites: ctx.permissions.canManageInvites,
       canViewAnyWorkload: ctx.permissions.canViewAnyWorkload,
+      canCreateAnyMeeting: ctx.permissions.canCreateAnyMeeting,
     },
     bits: assocBits,
     members: assocMembers.map((m) => ({

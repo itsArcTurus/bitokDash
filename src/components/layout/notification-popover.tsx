@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCheck, Clock } from "lucide-react";
+import { Bell, CalendarClock, CheckCheck, Clock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { formatRelativeJalali } from "@/lib/jalali";
 
@@ -100,15 +100,27 @@ export function NotificationPopover() {
                   items.map((n) => (
                     <Link
                       key={n.id}
-                      href={n.taskId ? `/tasks?focus=${n.taskId}` : "/tasks"}
+                      href={
+                        n.type === "meeting"
+                          ? "/meetings"
+                          : n.taskId
+                            ? `/tasks?focus=${n.taskId}`
+                            : "/tasks"
+                      }
                       onClick={() => setOpen(false)}
                       className={`block px-4 py-3 hover:bg-[var(--bg-hover)] transition-colors ${
                         !n.isRead ? "bg-[var(--accent-soft)]" : ""
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-[var(--ink-primary)]">
-                          {n.title}
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                          {n.type === "meeting" && (
+                            <CalendarClock
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                              strokeWidth={1.75}
+                            />
+                          )}
+                          <span>{n.title}</span>
                         </span>
                         {!n.isRead && (
                           <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />

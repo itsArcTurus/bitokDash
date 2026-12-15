@@ -7,8 +7,10 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
   Bell,
+  CalendarClock,
   CheckSquare,
   FileBarChart2,
+  Home,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -75,12 +77,14 @@ export function BottomDock({
     (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
 
   const modules = [
-    { href: "/", label: "داشبورد", icon: LayoutDashboard },
+    { href: "/", label: "خانه (برنامه امروز)", icon: Home },
+    { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
+    { href: "/meetings", label: "جلسات و تقویم", icon: CalendarClock },
+    { href: "/tags", label: "رویدادها و مسیر بحرانی", icon: Tag },
     { href: "/tasks", label: "فضای کار تسک‌ها", icon: CheckSquare },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
-    { href: "/members", label: "اعضای انجمن", icon: Users },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },
-    { href: "/tags", label: "رویدادها و تگ‌ها", icon: Tag },
+    { href: "/members", label: "اعضای انجمن", icon: Users },
     { href: "/reports", label: "گزارش شورا", icon: FileBarChart2 },
     ...(canSeeTrash
       ? [{ href: "/trash", label: "حذف‌شده‌ها", icon: Trash2 }]
@@ -114,7 +118,10 @@ export function BottomDock({
                 const active =
                   m.href === "/"
                     ? pathname === "/"
-                    : pathname === m.href.split("?")[0];
+                    : m.href.includes("?")
+                      ? false
+                      : pathname === m.href ||
+                        (m.href === "/tags" && pathname.startsWith("/events"));
                 return (
                   <Link
                     key={m.href}
@@ -217,7 +224,7 @@ export function BottomDock({
         )}
       </AnimatePresence>
 
-      {/* The Floating 4-Icon Wireframe Dock */}
+      {/* The Floating 5-Icon Dock */}
       <nav
         aria-label="نوار ابزار پایین"
         className="flex items-center gap-1 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-2 py-1.5 shadow-2xl"
@@ -237,6 +244,20 @@ export function BottomDock({
           <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
           <span className="hidden sm:inline">ماژول‌ها</span>
         </button>
+
+        <Link
+          href="/"
+          onClick={() => setOpenMenu(null)}
+          title="خانه"
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+            pathname === "/"
+              ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+              : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+          }`}
+        >
+          <Home className="h-4 w-4" strokeWidth={1.75} />
+          <span className="hidden sm:inline">خانه</span>
+        </Link>
 
         <button
           type="button"
@@ -278,11 +299,11 @@ export function BottomDock({
         </button>
 
         <Link
-          href="/"
+          href="/dashboard"
           onClick={() => setOpenMenu(null)}
           title="داشبورد"
           className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
-            pathname === "/"
+            pathname.startsWith("/dashboard")
               ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
               : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           }`}

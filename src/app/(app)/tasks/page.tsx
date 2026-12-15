@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckSquare } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { useToast } from "@/components/ui/toast";
@@ -15,7 +15,10 @@ import {
 } from "@/components/tasks/filter-bar";
 import { TaskTable } from "@/components/tasks/task-table";
 import { KanbanBoard } from "@/components/tasks/kanban-board";
-import { JalaliCalendar } from "@/components/tasks/jalali-calendar";
+import {
+  JalaliCalendar,
+  type CalendarMeetingItem,
+} from "@/components/tasks/jalali-calendar";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import {
   TransitionReasonModal,
@@ -27,11 +30,13 @@ import type { TaskStatus } from "@/lib/constants";
 import type { HydratedTask } from "@/lib/task-queries";
 
 function TasksWorkspaceInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { me, selectedTermId } = useApp();
   const { showToast } = useToast();
 
   const [tasks, setTasks] = useState<HydratedTask[]>([]);
+  const [meetings, setMeetings] = useState<CalendarMeetingItem[]>([]);
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
 
@@ -62,11 +67,14 @@ function TasksWorkspaceInner() {
   const loadData = useCallback(async () => {
     if (!selectedTermId) return;
     try {
-      const [tasksRes, tagsRes] = await Promise.all([
+      const [tasksRes, tagsRes, meetingsRes] = await Promise.all([
         fetch(`/api/tasks?termId=${encodeURIComponent(selectedTermId)}`, {
           cache: "no-store",
         }),
         fetch(`/api/tags?termId=${encodeURIComponent(selectedTermId)}`, {
+          cache: "no-store",
+        }),
+        fetch(`/api/meetings?termId=${encodeURIComponent(selectedTermId)}`, {
           cache: "no-store",
         }),
       ]);
@@ -77,6 +85,10 @@ function TasksWorkspaceInner() {
       if (tagsRes.ok) {
         const td = await tagsRes.json();
         setTags(td.tags ?? []);
+      }
+      if (meetingsRes.ok) {
+        const md = await meetingsRes.json();
+        setMeetings(md.meetings ?? []);
       }
     } finally {
       setLoading(false);
@@ -242,6 +254,13 @@ function TasksWorkspaceInner() {
 
       {loading ? (
         <Skeleton className="h-96 rounded-2xl" />
+      ) : viewMode === "calendar" ? (
+        <JalaliCalendar
+          tasks={filteredTasks}
+          meetings={meetings}
+          onSelectTask={(id) => setFocusedTaskId(id)}
+          onSelectMeeting={() => router.push("/meetings")}
+        />
       ) : filteredTasks.length === 0 ? (
         <EmptyState
           icon={CheckSquare}
@@ -255,17 +274,12 @@ function TasksWorkspaceInner() {
           onToggleComplete={handleToggleComplete}
           onInlineAssign={handleInlineAssign}
         />
-      ) : viewMode === "kanban" ? (
+      ) : (
         <KanbanBoard
           tasks={filteredTasks}
           onSelectTask={(id) => setFocusedTaskId(id)}
           onDropTransition={handleKanbanDrop}
           onQuickComplete={handleToggleComplete}
-        />
-      ) : (
-        <JalaliCalendar
-          tasks={filteredTasks}
-          onSelectTask={(id) => setFocusedTaskId(id)}
         />
       )}
 

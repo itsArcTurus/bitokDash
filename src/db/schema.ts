@@ -292,6 +292,7 @@ export const notifications = sqliteTable(
         "request_resolved",
         "unblocked",
         "overdue",
+        "meeting",
       ],
     }).notNull(),
     taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
@@ -372,5 +373,80 @@ export const directMessages = sqliteTable(
       table.recipientId,
       table.isRead
     ),
+  ]
+);
+
+export const taskDependencies = sqliteTable(
+  "task_dependencies",
+  {
+    taskId: text("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    dependsOnTaskId: text("depends_on_task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.dependsOnTaskId] }),
+    index("task_deps_task_idx").on(table.taskId),
+    index("task_deps_prereq_idx").on(table.dependsOnTaskId),
+  ]
+);
+
+export const meetings = sqliteTable(
+  "meetings",
+  {
+    id: text("id").primaryKey(),
+    associationId: text("association_id")
+      .notNull()
+      .references(() => associations.id, { onDelete: "cascade" }),
+    termId: text("term_id")
+      .notNull()
+      .references(() => terms.id, { onDelete: "cascade" }),
+    bitId: text("bit_id").references(() => bits.id, { onDelete: "set null" }),
+    tagId: text("tag_id").references(() => tags.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    location: text("location").notNull().default(""),
+    startsAt: text("starts_at").notNull(),
+    durationMinutes: integer("duration_minutes").notNull().default(60),
+    audienceType: text("audience_type", {
+      enum: ["association", "bit", "custom"],
+    })
+      .notNull()
+      .default("association"),
+    createdById: text("created_by_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("meetings_assoc_term_start_idx").on(
+      table.associationId,
+      table.termId,
+      table.startsAt
+    ),
+    index("meetings_bit_idx").on(table.bitId),
+  ]
+);
+
+export const meetingAttendees = sqliteTable(
+  "meeting_attendees",
+  {
+    meetingId: text("meeting_id")
+      .notNull()
+      .references(() => meetings.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["invited", "accepted", "declined"] })
+      .notNull()
+      .default("invited"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.meetingId, table.userId] }),
+    index("meeting_att_user_idx").on(table.userId),
   ]
 );

@@ -18,10 +18,16 @@ export interface VelocityPoint {
   completed: number;
 }
 
-export function VelocityChart({ data }: { data: VelocityPoint[] }) {
-  return (
-    <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-      <div className="flex items-center justify-between gap-2 mb-4">
+export function VelocityChart({
+  data,
+  bare = false,
+}: {
+  data: VelocityPoint[];
+  bare?: boolean;
+}) {
+  const content = (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-[var(--ink-primary)]">
             روند ایجاد و تکمیل تسک‌ها (۶ هفته اخیر)
@@ -103,6 +109,16 @@ export function VelocityChart({ data }: { data: VelocityPoint[] }) {
           </AreaChart>
         </ResponsiveContainer>
       </div>
+    </div>
+  );
+
+  if (bare) {
+    return content;
+  }
+
+  return (
+    <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
+      {content}
     </section>
   );
 }

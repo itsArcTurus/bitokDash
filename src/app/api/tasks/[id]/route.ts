@@ -1,7 +1,7 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { comments, subtasks, tasks, taskTags, users } from "@/db/schema";
+import { comments, subtasks, taskDependencies, tasks, taskTags, users } from "@/db/schema";
 import {
   ensureActiveTermOrThrow,
   getAuthedContextWithPerms,
@@ -9,6 +9,7 @@ import {
   jsonOk,
 } from "@/lib/api-helpers";
 import { createNotification, logAudit } from "@/lib/audit";
+import { type CriticalPathEdgeInput, wouldCreateCycle } from "@/lib/critical-path";
 import { getHydratedTasks } from "@/lib/task-queries";
 
 const PatchTaskSchema = z.object({
@@ -20,6 +21,7 @@ const PatchTaskSchema = z.object({
   bitId: z.string().optional(),
   position: z.number().int().optional(),
   tagIds: z.array(z.string()).optional(),
+  dependsOnTaskIds: z.array(z.string()).optional(),
 });
 
 export async function GET(
@@ -58,8 +60,21 @@ export async function GET(
     .where(eq(comments.taskId, id))
     .orderBy(asc(comments.createdAt));
 
+  const taskMap = new Map(all.map((t) => [t.id, t]));
+
+  const prerequisites = task.dependsOnTaskIds
+    .map((depId) => taskMap.get(depId))
+    .filter((t): t is NonNullable<typeof t> => Boolean(t && !t.deletedAt))
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      status: t.status,
+      bitName: t.bitName,
+      assigneeName: t.assigneeName,
+    }));
+
   const dependents = all
-    .filter((t) => t.blockedByTaskId === id && !t.deletedAt)
+    .filter((t) => t.dependsOnTaskIds.includes(id) && !t.deletedAt)
     .map((t) => ({
       id: t.id,
       title: t.title,
@@ -72,6 +87,7 @@ export async function GET(
     task,
     subtasks: taskSubtasks,
     comments: taskComments,
+    prerequisites,
     dependents,
   });
 }
@@ -110,7 +126,64 @@ export async function PATCH(
   }
 
   const now = new Date().toISOString();
-  const { tagIds, ...fields } = parsed.data;
+  const { tagIds, dependsOnTaskIds, ...fields } = parsed.data;
+
+  let uniqueDepIds: string[] | undefined;
+  if (dependsOnTaskIds !== undefined) {
+    uniqueDepIds = Array.from(new Set(dependsOnTaskIds.filter(Boolean)));
+    if (uniqueDepIds.includes(id)) {
+      return jsonErr("تسک نمی‌تواند پیش‌نیاز خودش باشد.", 400);
+    }
+
+    const assocTasks = await db
+      .select({
+        id: tasks.id,
+        blockedByTaskId: tasks.blockedByTaskId,
+      })
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.associationId, ctx.association.id),
+          isNull(tasks.deletedAt)
+        )
+      );
+
+    const assocTaskSet = new Set(assocTasks.map((t) => t.id));
+    for (const depId of uniqueDepIds) {
+      if (!assocTaskSet.has(depId)) {
+        return jsonErr("تسک پیش‌نیاز انتخاب‌شده در این انجمن یافت نشد.", 400);
+      }
+    }
+
+    const assocTaskIds = assocTasks.map((t) => t.id);
+    const existingDeps =
+      assocTaskIds.length > 0
+        ? await db
+            .select({
+              taskId: taskDependencies.taskId,
+              dependsOnTaskId: taskDependencies.dependsOnTaskId,
+            })
+            .from(taskDependencies)
+            .where(inArray(taskDependencies.taskId, assocTaskIds))
+        : [];
+
+    const simulatedEdges: CriticalPathEdgeInput[] = existingDeps
+      .filter((d) => d.taskId !== id)
+      .map((d) => ({ fromTaskId: d.dependsOnTaskId, toTaskId: d.taskId }));
+
+    for (const t of assocTasks) {
+      if (t.blockedByTaskId && t.id !== id) {
+        simulatedEdges.push({ fromTaskId: t.blockedByTaskId, toTaskId: t.id });
+      }
+    }
+
+    for (const depId of uniqueDepIds) {
+      if (wouldCreateCycle(simulatedEdges, depId, id)) {
+        return jsonErr("افزودن این پیش‌نیاز باعث ایجاد چرخه وابستگی می‌شود.", 400);
+      }
+      simulatedEdges.push({ fromTaskId: depId, toTaskId: id });
+    }
+  }
 
   await db
     .update(tasks)
@@ -121,6 +194,19 @@ export async function PATCH(
     await db.delete(taskTags).where(eq(taskTags.taskId, id));
     if (tagIds.length > 0) {
       await db.insert(taskTags).values(tagIds.map((tagId) => ({ taskId: id, tagId })));
+    }
+  }
+
+  if (uniqueDepIds !== undefined) {
+    await db.delete(taskDependencies).where(eq(taskDependencies.taskId, id));
+    if (uniqueDepIds.length > 0) {
+      await db.insert(taskDependencies).values(
+        uniqueDepIds.map((dependsOnTaskId) => ({
+          taskId: id,
+          dependsOnTaskId,
+          createdAt: now,
+        }))
+      );
     }
   }
 

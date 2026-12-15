@@ -85,4 +85,45 @@ describe("Cumulative RBAC permissions", () => {
     expect(secretary.canCancelTask("any-bit")).toBe(true);
     expect(secretary.canRestoreTask("any-bit")).toBe(true);
   });
+
+  it("enforces meeting creation and management permissions by role and bit", () => {
+    const secretary = resolveEffectivePermissions({
+      associationRole: "secretary",
+      bitMemberships: [],
+    });
+    expect(secretary.canCreateAnyMeeting).toBe(true);
+    expect(secretary.canManageMeetings(null)).toBe(true);
+    expect(secretary.canManageMeetings("bit-a")).toBe(true);
+
+    const coordinator = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "coordinator" }],
+    });
+    expect(coordinator.canCreateAnyMeeting).toBe(true);
+    expect(coordinator.canManageMeetings(null)).toBe(false);
+    expect(coordinator.canManageMeetings("bit-a")).toBe(true);
+    expect(coordinator.canManageMeetings("bit-b")).toBe(false);
+
+    const bitMember = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "member" }],
+    });
+    expect(bitMember.canCreateAnyMeeting).toBe(false);
+    expect(bitMember.canManageMeetings("bit-a")).toBe(false);
+
+    const mentor = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "mentor" }],
+    });
+    expect(mentor.canCreateAnyMeeting).toBe(false);
+    expect(mentor.canManageMeetings("bit-a")).toBe(false);
+
+    const plainMember = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [],
+    });
+    expect(plainMember.canCreateAnyMeeting).toBe(false);
+    expect(plainMember.canManageMeetings(null)).toBe(false);
+    expect(plainMember.canManageMeetings("bit-a")).toBe(false);
+  });
 });

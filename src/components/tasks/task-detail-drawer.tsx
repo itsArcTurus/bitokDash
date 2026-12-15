@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
+  GitBranch,
   Link2,
   MessageSquare,
   Plus,
   Send,
   Trash2,
+  X,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
@@ -75,7 +77,10 @@ export function TaskDetailDrawer({
   const [task, setTask] = useState<HydratedTask | null>(null);
   const [subtasks, setSubtasks] = useState<SubtaskItem[]>([]);
   const [comments, setComments] = useState<CommentItem[]>([]);
+  const [prerequisites, setPrerequisites] = useState<DependentItem[]>([]);
   const [dependents, setDependents] = useState<DependentItem[]>([]);
+  const [fallbackTasks, setFallbackTasks] = useState<HydratedTask[]>([]);
+  const [selectedPrereqId, setSelectedPrereqId] = useState("");
   const [availableTags, setAvailableTags] = useState<
     Array<{ id: string; name: string; color: string }>
   >([]);
@@ -101,8 +106,20 @@ export function TaskDetailDrawer({
         setTask(d.task);
         setSubtasks(d.subtasks ?? []);
         setComments(d.comments ?? []);
+        setPrerequisites(d.prerequisites ?? []);
         setDependents(d.dependents ?? []);
         setReassignId(d.task?.assigneeId ?? "");
+
+        if (allTasks.length === 0 && d.task?.termId) {
+          const tasksRes = await fetch(
+            `/api/tasks?termId=${encodeURIComponent(d.task.termId)}`,
+            { cache: "no-store" }
+          );
+          if (tasksRes.ok) {
+            const td = await tasksRes.json();
+            setFallbackTasks(td.tasks ?? []);
+          }
+        }
       }
       if (tagsRes.ok) {
         const td = await tagsRes.json();
@@ -111,11 +128,17 @@ export function TaskDetailDrawer({
     } finally {
       setLoading(false);
     }
-  }, [taskId]);
+  }, [taskId, allTasks.length]);
 
   useEffect(() => {
-    if (taskId) loadDetail();
-    else setTask(null);
+    if (taskId) {
+      setSelectedPrereqId("");
+      loadDetail();
+    } else {
+      setTask(null);
+      setPrerequisites([]);
+      setDependents([]);
+    }
   }, [taskId, loadDetail]);
 
   const canManageTask = Boolean(
@@ -162,6 +185,7 @@ export function TaskDetailDrawer({
     }
     await loadDetail();
     await onChanged();
+    window.dispatchEvent(new Event("bitok:data-changed"));
   };
 
   const transitionStatus = async (payload: Record<string, unknown>) => {
@@ -178,6 +202,7 @@ export function TaskDetailDrawer({
     showToast("وضعیت تسک به‌روزرسانی شد.", "success");
     await loadDetail();
     await onChanged();
+    window.dispatchEvent(new Event("bitok:data-changed"));
   };
 
   const handleStatusSelect = async (next: TaskStatus) => {
@@ -269,6 +294,7 @@ export function TaskDetailDrawer({
       showToast("تسک به بخش حذف‌شده‌ها منتقل شد (قابل بازیابی).", "info");
       onClose();
       await onChanged();
+      window.dispatchEvent(new Event("bitok:data-changed"));
     }
   };
 
@@ -279,6 +305,34 @@ export function TaskDetailDrawer({
       ? currentIds.filter((id) => id !== tagId)
       : [...currentIds, tagId];
     await updateFields({ tagIds: nextIds });
+  };
+
+  const candidateTasks = allTasks.length > 0 ? allTasks : fallbackTasks;
+  const existingPrereqSet = new Set(prerequisites.map((p) => p.id));
+  const selectablePrereqs = task
+    ? candidateTasks.filter(
+        (t) =>
+          t.id !== task.id &&
+          t.status !== "cancelled" &&
+          !existingPrereqSet.has(t.id)
+      )
+    : [];
+
+  const handleAddPrerequisite = async () => {
+    if (!task || !canManageTask || !selectedPrereqId) return;
+    const nextIds = Array.from(
+      new Set([...prerequisites.map((p) => p.id), selectedPrereqId])
+    );
+    await updateFields({ dependsOnTaskIds: nextIds });
+    setSelectedPrereqId("");
+  };
+
+  const handleRemovePrerequisite = async (prereqId: string) => {
+    if (!task || !canManageTask) return;
+    const nextIds = prerequisites
+      .map((p) => p.id)
+      .filter((id) => id !== prereqId);
+    await updateFields({ dependsOnTaskIds: nextIds });
   };
 
   return (
@@ -568,6 +622,95 @@ export function TaskDetailDrawer({
               </div>
             </div>
 
+            {/* Prerequisites (Critical Path Dependencies) */}
+            <div>
+              <h3 className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-primary)] mb-2">
+                <GitBranch className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
+                پیش‌نیازهای مسیر کاری (وابستگی‌ها)
+              </h3>
+              {prerequisites.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {prerequisites.map((p) => {
+                    const isActiveBlocker =
+                      task.status === "blocked" && task.blockedByTaskId === p.id;
+                    return (
+                      <div
+                        key={p.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelectTask?.(p.id)}
+                          className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor:
+                                TASK_STATUS_META[p.status]?.dotColor ?? "#64748b",
+                            }}
+                          />
+                          <span className="truncate max-w-[190px]">{p.title}</span>
+                          <span className="text-[10px] text-[var(--ink-muted)]">
+                            ({p.bitName})
+                          </span>
+                        </button>
+                        {canManageTask && !isActiveBlocker && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemovePrerequisite(p.id);
+                            }}
+                            aria-label={`حذف پیش‌نیاز ${p.title}`}
+                            className="rounded-full p-0.5 text-[var(--ink-subtle)] hover:bg-rose-500/15 hover:text-rose-600 transition-colors cursor-pointer"
+                          >
+                            <X className="h-3 w-3" strokeWidth={2} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--ink-subtle)] mb-2">
+                  پیش‌نیازی برای این تسک ثبت نشده است.
+                </p>
+              )}
+
+              {canManageTask && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={selectedPrereqId}
+                    onChange={(e) => setSelectedPrereqId(e.target.value)}
+                    disabled={selectablePrereqs.length === 0}
+                    className="h-8 flex-1 min-w-[200px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+                  >
+                    <option value="">
+                      {selectablePrereqs.length === 0
+                        ? "تسک قابل انتخاب دیگری موجود نیست"
+                        : "انتخاب تسک پیش‌نیاز..."}
+                    </option>
+                    {selectablePrereqs.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        [{t.bitName}] {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!selectedPrereqId}
+                    onClick={handleAddPrerequisite}
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>افزودن پیش‌نیاز</span>
+                  </Button>
+                </div>
+              )}
+            </div>
+
             {/* Dependency Chain (Dependents) */}
             {dependents.length > 0 && (
               <div>
@@ -735,7 +878,7 @@ export function TaskDetailDrawer({
         open={Boolean(reasonModalTarget)}
         targetStatus={reasonModalTarget}
         task={task}
-        candidateBlockers={allTasks}
+        candidateBlockers={candidateTasks}
         onClose={() => setReasonModalTarget(null)}
         onConfirm={async (payload: TransitionModalSubmit) => {
           await transitionStatus(payload as unknown as Record<string, unknown>);

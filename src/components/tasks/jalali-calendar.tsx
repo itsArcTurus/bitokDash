@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import {
   getJalaliMonthGrid,
   JALALI_MONTH_NAMES,
@@ -12,12 +12,36 @@ import {
 } from "@/lib/jalali";
 import type { HydratedTask } from "@/lib/task-queries";
 
+export interface CalendarMeetingItem {
+  id: string;
+  title: string;
+  startsAt: string;
+  durationMinutes: number;
+  location: string;
+  bitName: string | null;
+  bitColor: string | null;
+  audienceType: string;
+  myStatus?: string | null;
+}
+
+function formatMeetingTimeFa(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return toPersianDigits(`${hh}:${mm}`);
+}
+
 export function JalaliCalendar({
   tasks,
+  meetings = [],
   onSelectTask,
+  onSelectMeeting,
 }: {
   tasks: HydratedTask[];
+  meetings?: CalendarMeetingItem[];
   onSelectTask: (id: string) => void;
+  onSelectMeeting?: (meeting: CalendarMeetingItem) => void;
 }) {
   const todayJ = useMemo(() => toJalaliDate(new Date()), []);
   const [year, setYear] = useState(todayJ.jy);
@@ -36,6 +60,18 @@ export function JalaliCalendar({
     }
     return map;
   }, [tasks]);
+
+  const meetingsByDate = useMemo(() => {
+    const map = new Map<string, CalendarMeetingItem[]>();
+    for (const m of meetings) {
+      if (!m.startsAt) continue;
+      const key = toLocalDateKey(m.startsAt);
+      const list = map.get(key) ?? [];
+      list.push(m);
+      map.set(key, list);
+    }
+    return map;
+  }, [meetings]);
 
   const shift = (delta: number) => {
     let m = month + delta;
@@ -97,7 +133,14 @@ export function JalaliCalendar({
 
       <div className="grid grid-cols-7 divide-x divide-x-reverse divide-y divide-[var(--border-hairline)]">
         {cells.map((cell) => {
+          const dayMeetings = meetingsByDate.get(cell.isoDate) ?? [];
           const dayTasks = tasksByDate.get(cell.isoDate) ?? [];
+          const visibleMeetings = dayMeetings.slice(0, 2);
+          const visibleTasks = dayTasks.slice(0, 3);
+          const overflowCount =
+            dayMeetings.length -
+            visibleMeetings.length +
+            (dayTasks.length - visibleTasks.length);
           const isToday = cell.isoDate === todayKey;
 
           return (
@@ -121,7 +164,24 @@ export function JalaliCalendar({
                 </span>
               </div>
               <div className="space-y-1">
-                {dayTasks.slice(0, 3).map((t) => (
+                {visibleMeetings.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onSelectMeeting?.(m)}
+                    className="flex w-full items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/80 px-1.5 py-1 text-right text-[10px] text-indigo-800 hover:border-indigo-400 dark:border-indigo-800/70 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:border-indigo-500 transition-colors cursor-pointer"
+                  >
+                    <CalendarClock
+                      className="h-3 w-3 shrink-0 text-indigo-600 dark:text-indigo-300"
+                      strokeWidth={1.75}
+                    />
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {formatMeetingTimeFa(m.startsAt)}
+                    </span>
+                    <span className="truncate font-medium">{m.title}</span>
+                  </button>
+                ))}
+                {visibleTasks.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -143,9 +203,9 @@ export function JalaliCalendar({
                     </span>
                   </button>
                 ))}
-                {dayTasks.length > 3 && (
+                {overflowCount > 0 && (
                   <div className="text-[10px] text-[var(--ink-subtle)] px-1 tabular-nums">
-                    +{toPersianDigits(dayTasks.length - 3)} مورد دیگر
+                    +{toPersianDigits(overflowCount)} مورد دیگر
                   </div>
                 )}
               </div>

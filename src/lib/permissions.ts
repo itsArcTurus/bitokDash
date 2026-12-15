@@ -13,6 +13,8 @@ export interface EffectivePermissions {
   canManageTerms: boolean;
   canManageInvites: boolean;
   canViewAnyWorkload: boolean;
+  canCreateAnyMeeting: boolean;
+  canManageMeetings: (bitId: string | null) => boolean;
   canViewWorkloadForBit: (bitId: string) => boolean;
   canManageBitMembers: (bitId: string) => boolean;
   canManageTags: (bitId: string | null) => boolean;
@@ -68,6 +70,9 @@ export function resolveEffectivePermissions(input: {
     canManageTerms: isSecretary,
     canManageInvites: isSecretary,
     canViewAnyWorkload: isSecretary || coordinatedBitIds.length > 0,
+    canCreateAnyMeeting: isSecretary || coordinatedBitIds.length > 0,
+    canManageMeetings: (bitId) =>
+      isSecretary || (bitId !== null && coordSet.has(bitId)),
     canViewWorkloadForBit: (bitId) => isSecretary || coordSet.has(bitId),
     canManageBitMembers: (bitId) => isSecretary || coordSet.has(bitId),
     canManageTags: (bitId) =>
