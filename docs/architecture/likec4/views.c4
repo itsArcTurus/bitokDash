@@ -1,0 +1,37 @@
+views {
+  view index {
+    title 'System Landscape'
+    include *
+    autoLayout TopBottom
+  }
+
+  view containers of bitok {
+    title 'Bitok Containers & External Systems'
+    include *
+    include -> bitok ->
+    autoLayout TopBottom
+  }
+
+  view frontend_modules of bitok.frontend {
+    title 'Frontend Modules & API Dependencies'
+    include *
+    include bitok.frontend.* -> bitok.apiLayer.*
+    autoLayout LeftRight
+  }
+
+  view backend_api of bitok.apiLayer {
+    title 'Backend API Modules & Dependencies'
+    include *
+    include bitok.apiLayer.* -> bitok.domainLib.*
+    include bitok.apiLayer.* -> bitok.dataLayer.dbClient
+    autoLayout LeftRight
+  }
+
+  view domain_libs of bitok.domainLib {
+    title 'Core Domain Libraries & Data Dependencies'
+    include *
+    include bitok.domainLib.* -> bitok.dataLayer.dbClient
+    include bitok.domainLib.* -> llmProvider
+    autoLayout LeftRight
+  }
+}

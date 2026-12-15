@@ -1,0 +1,60 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Task Decomposition & Event Critical Path Flow",
+    "subtitle": "Decomposing goals with Gemini/OpenAI, batch creating tasks, and computing CPM schedules",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-ai-cpm-20261215-163500/ai-cpm-flow.html"
+  },
+  "lanes": [
+    { "id": "ui", "label": "Frontend (AI Modal & Event Graph)" },
+    { "id": "api", "label": "AI, Tasks & Events API" },
+    { "id": "engine", "label": "AI Decomposer & CPM Engine" },
+    { "id": "ext", "label": "External LLM & Database" }
+  ],
+  "phases": [
+    { "id": "decompose", "label": "AI Breakdown", "fromCol": 0, "toCol": 2, "variant": "emphasis" },
+    { "id": "persist", "label": "Batch Create", "fromCol": 3, "toCol": 4 },
+    { "id": "cpm", "label": "Critical Path", "fromCol": 5, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["ai_modal", "ai_api", "decomposer", "batch_api", "deps_db", "cpm_engine", "cpm_graph"],
+  "nodes": [
+    { "id": "ai_modal", "lane": "ui", "col": 0, "type": "frontend", "label": "AiDecomposeModal", "sublabel": "goal + bit + deadline", "width": 144 },
+    { "id": "ai_api", "lane": "api", "col": 1, "type": "backend", "label": "POST /api/ai/decompose", "sublabel": "loads ai_settings", "width": 144 },
+    { "id": "decomposer", "lane": "engine", "col": 2, "type": "backend", "label": "ai-decomposer.ts", "sublabel": "Zod schema + fallback", "tag": "sanitizes deps", "width": 144 },
+    { "id": "llm_api", "lane": "ext", "col": 2, "type": "cloud", "label": "Gemini / OpenAI API", "sublabel": "JSON task plan", "width": 144 },
+    { "id": "batch_api", "lane": "api", "col": 3, "type": "backend", "label": "POST /api/tasks/batch", "sublabel": "saves tasks + deps", "width": 144 },
+    { "id": "deps_db", "lane": "ext", "col": 4, "type": "database", "label": "tasks & dependencies", "sublabel": "task_dependencies", "width": 144 },
+    { "id": "cpm_engine", "lane": "engine", "col": 4, "type": "backend", "label": "critical-path.ts", "sublabel": "forward/backward pass", "tag": "slack = 0", "width": 144 },
+    { "id": "cpm_graph", "lane": "ui", "col": 5, "type": "frontend", "label": "CriticalPathGraph", "sublabel": "bottleneck schedule", "width": 144 }
+  ],
+  "edges": [
+    { "id": "a1", "from": "ai_modal", "to": "ai_api", "label": "prompt goal", "variant": "emphasis" },
+    { "id": "a2", "from": "ai_api", "to": "decomposer", "label": "invoke", "variant": "emphasis" },
+    { "id": "a3", "from": "decomposer", "to": "llm_api", "label": "HTTPS JSON", "variant": "dashed" },
+    { "id": "a4", "from": "decomposer", "to": "batch_api", "label": "approved plan", "variant": "emphasis" },
+    { "id": "a5", "from": "batch_api", "to": "deps_db", "label": "insert DAG", "variant": "default" },
+    { "id": "a6", "from": "deps_db", "to": "cpm_engine", "label": "load event tasks", "variant": "default" },
+    { "id": "a7", "from": "cpm_engine", "to": "cpm_graph", "label": "critical path", "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Resilient AI Pipeline",
+      "items": [
+        "Supports Gemini & OpenAI-compatible endpoints",
+        "Zod validates output; graceful fallback if API fails"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "CPM Scheduling",
+      "items": [
+        "Computes earliest/latest start, slack, and critical nodes",
+        "Visualized per event tag in /events/[id]"
+      ]
+    }
+  ]
+}

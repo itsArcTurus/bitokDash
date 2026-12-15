@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "7820e766-8f8c-46c4-8d96-062387543462",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\candidate.json",
+  "output": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\auth-onboarding.html",
+  "specification": {
+    "sha256": "c0eabaa5cecf7d2ba8b486dfff248de1ed8d6c4b2541938ff1b41debc42adfb8",
+    "bytes": 3495
+  },
+  "artifact": {
+    "sha256": "783fe23ff65bd4f5208c49afe9be0f35c80ad7296e62f6c2817ea0293876197e",
+    "bytes": 942146
+  }
+}

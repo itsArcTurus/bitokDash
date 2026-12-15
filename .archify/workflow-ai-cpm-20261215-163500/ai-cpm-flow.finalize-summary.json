@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\candidate.json",
+    "sha256": "c78bb80c9dfe655852770eab73401715065880fe73fd043e38abd305cc16afdb",
+    "bytes": 3513
+  },
+  "artifact": {
+    "path": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\ai-cpm-flow.html",
+    "sha256": "ff10481a325919788e9dbbf0772b137e60d7f0d1d66ead8e13d31e3d1d26cbd5",
+    "bytes": 942101
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\ai-cpm-flow.finalize.json",
+    "summaryReceipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\ai-cpm-flow.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\ai-cpm-flow.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-15T13:07:15.485Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5869,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

@@ -8,7 +8,6 @@ import {
   ArrowUpLeft,
   CheckCircle2,
   Clock,
-  Home,
   Layers,
   RefreshCw,
 } from "lucide-react";
@@ -190,7 +189,7 @@ export default function LivingDashboardPage() {
       suffix: "",
       hint: `از کل ${toPersianDigits(data.kpis.total)} تسک دوره`,
       icon: Layers,
-      accentClass: "text-[var(--accent)]",
+      accentClass: "text-[var(--ink-primary)]",
       filter: {
         kind: "open" as const,
         title: "تسک‌های باز دوره",
@@ -207,7 +206,7 @@ export default function LivingDashboardPage() {
       accentClass:
         data.kpis.overdue > 0
           ? "text-rose-600 dark:text-rose-400"
-          : "text-emerald-600 dark:text-emerald-400",
+          : "text-[var(--ink-primary)]",
       filter: {
         kind: "overdue" as const,
         title: "تسک‌های عقب‌افتاده",
@@ -223,8 +222,8 @@ export default function LivingDashboardPage() {
       icon: AlertTriangle,
       accentClass:
         data.kpis.attentionNeeded > 0
-          ? "text-amber-600 dark:text-amber-400"
-          : "text-[var(--ink-muted)]",
+          ? "text-amber-700 dark:text-amber-400"
+          : "text-[var(--ink-primary)]",
       filter: {
         kind: "attention" as const,
         title: "تسک‌های نیازمند تصمیم یا رفع مانع",
@@ -238,7 +237,7 @@ export default function LivingDashboardPage() {
       suffix: "٪",
       hint: `${toPersianDigits(data.kpis.completed)} تسک تکمیل‌شده`,
       icon: CheckCircle2,
-      accentClass: "text-emerald-600 dark:text-emerald-400",
+      accentClass: "text-[var(--ink-primary)]",
       filter: {
         kind: "completed" as const,
         title: "تسک‌های تکمیل‌شده",
@@ -248,23 +247,18 @@ export default function LivingDashboardPage() {
   ];
 
   const cardSurfaceClass =
-    "rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--border-strong)]";
+    "rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 transition-colors hover:border-[var(--border-strong)]";
 
   return (
-    <div className="space-y-5">
-      {/* Header Bar */}
+    <div className="space-y-6">
+      {/* Minimal Borderless Header */}
       <motion.header
         {...cardMotion(0)}
-        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-4"
+        className="flex flex-wrap items-center justify-between gap-4 pt-2"
       >
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-[var(--ink-primary)]">
-            داشبورد تحلیلی زنده
-          </h1>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            نمای یکپارچه شاخص‌ها، مسیر بحرانی رویدادها، گلوگاه‌ها و ریتم فعالیت
-          </p>
-        </div>
+        <h1 className="text-xl font-bold tracking-tight text-[var(--ink-primary)]">
+          داشبورد تحلیلی
+        </h1>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -275,24 +269,15 @@ export default function LivingDashboardPage() {
                 ? "پایش خودکار هر ۳۰ ثانیه فعال است (برای توقف کلیک کنید)"
                 : "پایش خودکار متوقف است (برای فعال‌سازی کلیک کنید)"
             }
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 h-8 text-xs font-medium transition-colors cursor-pointer ${
-              liveEnabled
-                ? "border-emerald-200 bg-emerald-50/80 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300"
-                : "border-[var(--border-hairline)] bg-[var(--bg-recessed)] text-[var(--ink-muted)]"
-            }`}
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 h-8 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
           >
-            <span className="relative flex h-2 w-2 shrink-0">
-              {liveEnabled && !shouldReduceMotion && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
-              )}
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  liveEnabled ? "bg-emerald-600 dark:bg-emerald-400" : "bg-[var(--ink-subtle)]"
-                }`}
-              />
-            </span>
+            <span
+              className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                liveEnabled ? "bg-emerald-600 dark:bg-emerald-400" : "bg-[var(--ink-subtle)]"
+              }`}
+            />
             <span>{liveEnabled ? "پایش زنده" : "پایش متوقف"}</span>
-            <span className="text-[11px] opacity-80 tabular-nums">
+            <span className="text-[11px] text-[var(--ink-subtle)] tabular-nums">
               · {formatTimePersian(data.generatedAt)}
             </span>
           </button>
@@ -310,126 +295,54 @@ export default function LivingDashboardPage() {
             />
             <span>به‌روزرسانی</span>
           </Button>
-
-          <Link href="/">
-            <Button type="button" variant="secondary" size="sm">
-              <Home className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>بازگشت به خانه</span>
-            </Button>
-          </Link>
         </div>
       </motion.header>
 
-      {/* Row 1 (Full Width): KPI Pulse Strip with AnimatedNumber */}
+      {/* Row 1 (Full Width): Calm KPI Pulse Strip */}
       <motion.section
         {...cardMotion(1)}
         aria-label="نوار شاخص‌های حیاتی"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--border-hairline)] rounded-2xl border border-[var(--border-hairline)] overflow-hidden transition-colors hover:border-[var(--border-strong)]"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] overflow-hidden"
       >
         {kpiSegments.map((seg) => (
           <button
             key={seg.key}
             type="button"
             onClick={() => setDrilldownFilter(seg.filter)}
-            className="group flex flex-col justify-between bg-[var(--bg-surface)] p-4 sm:p-5 text-right hover:bg-[var(--bg-recessed)] transition-colors cursor-pointer"
+            className="group flex flex-col justify-between bg-[var(--bg-surface)] p-5 text-right hover:bg-[var(--bg-recessed)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--accent)]"
           >
             <div className="flex items-center justify-between gap-2 w-full">
               <span className="text-xs font-medium text-[var(--ink-muted)] group-hover:text-[var(--ink-primary)] transition-colors">
                 {seg.label}
               </span>
-              <seg.icon className={`h-4 w-4 ${seg.accentClass}`} strokeWidth={1.75} />
+              <seg.icon className="h-4 w-4 text-[var(--ink-subtle)]" strokeWidth={1.75} />
             </div>
 
-            <div className="mt-2.5 flex items-baseline justify-between gap-2 w-full">
+            <div className="mt-3 flex items-baseline justify-between gap-2 w-full">
               <AnimatedNumber
                 value={seg.value}
                 suffix={seg.suffix}
-                className={`text-2xl sm:text-[26px] font-bold ${seg.accentClass}`}
+                className={`text-2xl font-bold ${seg.accentClass}`}
               />
-              <span className="text-[11px] text-[var(--ink-subtle)] group-hover:text-[var(--accent)] transition-colors">
-                مشاهده جزئیات ←
-              </span>
             </div>
 
-            <span className="mt-1 text-[11px] text-[var(--ink-muted)] truncate w-full tabular-nums">
+            <span className="mt-1 text-[11px] text-[var(--ink-subtle)] truncate w-full tabular-nums">
               {seg.hint}
             </span>
           </button>
         ))}
       </motion.section>
 
-      {/* Row 2 (Asymmetric 7 + 5): PowerBiDrilldown + VelocityChart */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      {/* Row 2 (Highest Operational Urgency): Bottlenecks + Event Critical Path */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <motion.section
           {...cardMotion(2)}
-          className={`lg:col-span-7 ${cardSurfaceClass} space-y-4`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                تحلیل چندسطحی وضعیت (Drill-Down)
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                کلیک روی هر ستون برای پیمایش سلسله‌مراتبی تا فهرست تسک‌ها
-              </p>
-            </div>
-          </div>
-
-          <PowerBiDrilldown
-            tree={data.powerBi}
-            onSelectTask={(taskId) => setFocusedTaskId(taskId)}
-          />
-        </motion.section>
-
-        <motion.section
-          {...cardMotion(3)}
-          className={`lg:col-span-5 ${cardSurfaceClass}`}
-        >
-          <VelocityChart data={data.velocity} bare />
-        </motion.section>
-      </div>
-
-      {/* Row 3 (Balanced 6 + 6): EventProgressChart + BottleneckChart */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <motion.section
-          {...cardMotion(4)}
           className={`lg:col-span-6 ${cardSurfaceClass} space-y-4`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                سلامت و پیشرفت رویدادها (مسیر بحرانی)
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                امتیاز سلامت مسیر بحرانی، پیشرفت کلی و میانبر به گراف وابستگی
-              </p>
-            </div>
-            <Link
-              href="/tags"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
-            >
-              <span>مدیریت رویدادها</span>
-              <ArrowUpLeft className="h-3 w-3" strokeWidth={1.75} />
-            </Link>
-          </div>
-
-          <EventProgressChart
-            events={data.events}
-            onDrilldown={setDrilldownFilter}
-          />
-        </motion.section>
-
-        <motion.section
-          {...cardMotion(5)}
-          className={`lg:col-span-6 ${cardSurfaceClass} space-y-4`}
-        >
-          <div>
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[var(--ink-primary)]">
               گلوگاه‌ها و زنجیره توقف‌ها
             </h2>
-            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-              ریشه‌یابی دلایل توقف، وقفه و تسک‌هایی که دیگر کارها را منتظر گذاشته‌اند
-            </p>
           </div>
 
           <BottleneckChart
@@ -439,23 +352,41 @@ export default function LivingDashboardPage() {
             onOpenTask={(taskId) => setFocusedTaskId(taskId)}
           />
         </motion.section>
+
+        <motion.section
+          {...cardMotion(3)}
+          className={`lg:col-span-6 ${cardSurfaceClass} space-y-4`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+              سلامت و پیشرفت رویدادها
+            </h2>
+            <Link
+              href="/tags"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
+            >
+              <span>مدیریت رویدادها</span>
+              <ArrowUpLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </Link>
+          </div>
+
+          <EventProgressChart
+            events={data.events}
+            onDrilldown={setDrilldownFilter}
+          />
+        </motion.section>
       </div>
 
-      {/* Row 4 (Privacy-Safe 12-col Bento) */}
-      {data.workload !== null ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      {/* Row 3 (Team Capacity / Bit Health + Velocity) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {data.workload !== null ? (
           <motion.section
-            {...cardMotion(6)}
+            {...cardMotion(4)}
             className={`lg:col-span-7 ${cardSurfaceClass} space-y-4`}
           >
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                توزیع بار کاری اعضا
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                تعادل ظرفیت اعضای تیم؛ کلیک روی هر عضو فهرست تسک‌های او را باز می‌کند
-              </p>
-            </div>
+            <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+              توزیع بار کاری اعضا
+            </h2>
 
             <WorkloadChart
               rows={data.workload.rows}
@@ -463,52 +394,53 @@ export default function LivingDashboardPage() {
               onDrilldown={setDrilldownFilter}
             />
           </motion.section>
-
-          <motion.section
-            {...cardMotion(7)}
-            className={`lg:col-span-5 ${cardSurfaceClass} space-y-4`}
-          >
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                نقشه حرارتی فعالیت ۸۴ روزه
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                الگوی روزانه ایجاد و تکمیل تسک‌ها در تقویم شمسی
-              </p>
-            </div>
-
-            <ActivityHeatmap days={data.heatmap} />
-          </motion.section>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        ) : (
           <motion.div
-            {...cardMotion(6)}
-            className="lg:col-span-6 flex [&>section]:w-full [&>section]:transition-colors [&>section]:hover:border-[var(--border-strong)]"
+            {...cardMotion(4)}
+            className="lg:col-span-7 flex [&>section]:w-full [&>section]:rounded-xl [&>section]:transition-colors [&>section]:hover:border-[var(--border-strong)]"
           >
             <BitHealthCard
               bits={data.bitHealth}
               onDrilldown={setDrilldownFilter}
             />
           </motion.div>
+        )}
 
-          <motion.section
-            {...cardMotion(7)}
-            className={`lg:col-span-6 ${cardSurfaceClass} space-y-4`}
-          >
-            <div>
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                نقشه حرارتی فعالیت ۸۴ روزه
-              </h2>
-              <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-                الگوی روزانه ایجاد و تکمیل تسک‌ها در تقویم شمسی
-              </p>
-            </div>
+        <motion.section
+          {...cardMotion(5)}
+          className={`lg:col-span-5 ${cardSurfaceClass}`}
+        >
+          <VelocityChart data={data.velocity} bare />
+        </motion.section>
+      </div>
 
-            <ActivityHeatmap days={data.heatmap} />
-          </motion.section>
-        </div>
-      )}
+      {/* Row 4 (Deep Exploration): PowerBiDrilldown + ActivityHeatmap */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <motion.section
+          {...cardMotion(6)}
+          className={`lg:col-span-7 ${cardSurfaceClass} space-y-4`}
+        >
+          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+            تحلیل چندسطحی وضعیت
+          </h2>
+
+          <PowerBiDrilldown
+            tree={data.powerBi}
+            onSelectTask={(taskId) => setFocusedTaskId(taskId)}
+          />
+        </motion.section>
+
+        <motion.section
+          {...cardMotion(7)}
+          className={`lg:col-span-5 ${cardSurfaceClass} space-y-4`}
+        >
+          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+            نقشه حرارتی فعالیت ۸۴ روزه
+          </h2>
+
+          <ActivityHeatmap days={data.heatmap} />
+        </motion.section>
+      </div>
 
       <DrilldownDrawer
         filter={drilldownFilter}

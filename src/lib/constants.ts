@@ -84,7 +84,7 @@ export const TASK_STATUS_META: Record<
     shortLabel: "در جریان",
     description: "تسک در حال اجراست",
     pillClass:
-      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/70",
+      "bg-[var(--bg-recessed)] text-[var(--ink-primary)] border-[var(--border-hairline)]",
     dotColor: "#254EDB",
   },
   pause_requested: {
@@ -92,7 +92,7 @@ export const TASK_STATUS_META: Record<
     shortLabel: "درخواست وقفه",
     description: "منتظر تصمیم‌گیری کوردینیتور یا دبیر",
     pillClass:
-      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70",
+      "bg-[var(--bg-recessed)] text-amber-700 border-[var(--border-hairline)] dark:text-amber-400",
     dotColor: "#B45309",
   },
   blocked: {
@@ -100,7 +100,7 @@ export const TASK_STATUS_META: Record<
     shortLabel: "متوقف",
     description: "به دلیل تسک دیگر یا مانع بیرونی متوقف است",
     pillClass:
-      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70",
+      "bg-rose-500/8 text-rose-700 border-rose-500/20 dark:bg-rose-500/12 dark:text-rose-300 dark:border-rose-500/25",
     dotColor: "#BE123C",
   },
   completed: {
@@ -108,7 +108,7 @@ export const TASK_STATUS_META: Record<
     shortLabel: "تکمیل",
     description: "کار به پایان رسیده است",
     pillClass:
-      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70",
+      "bg-[var(--bg-recessed)] text-emerald-700 border-[var(--border-hairline)] dark:text-emerald-400",
     dotColor: "#047857",
   },
   cancelled: {
@@ -116,8 +116,8 @@ export const TASK_STATUS_META: Record<
     shortLabel: "لغو",
     description: "دیگر موضوعیت ندارد و لغو شده است",
     pillClass:
-      "bg-stone-100 text-stone-600 border-stone-200 dark:bg-stone-800/70 dark:text-stone-300 dark:border-stone-700",
-    dotColor: "#57534E",
+      "bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]",
+    dotColor: "#71717A",
   },
 };
 
@@ -128,19 +128,19 @@ export const PRIORITY_META: Record<
   low: {
     label: "کم",
     pillClass:
-      "bg-stone-100 text-stone-600 border-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:border-stone-700",
+      "bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]",
     weight: 1,
   },
   normal: {
     label: "عادی",
     pillClass:
-      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60",
+      "bg-[var(--bg-recessed)] text-[var(--ink-primary)] border-[var(--border-hairline)]",
     weight: 2,
   },
   high: {
     label: "زیاد",
     pillClass:
-      "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800/60",
+      "bg-amber-500/8 text-amber-700 border-amber-500/20 dark:bg-amber-500/12 dark:text-amber-300 dark:border-amber-500/25",
     weight: 3,
   },
 };

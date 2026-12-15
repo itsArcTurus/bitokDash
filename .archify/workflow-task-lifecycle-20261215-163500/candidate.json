@@ -1,0 +1,59 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Task Lifecycle, Pause Approval & Unblocking Flow",
+    "subtitle": "Status transitions, cycle checks, coordinator approval, and audit/notification side-effects",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-task-lifecycle-20261215-163500/task-lifecycle.html"
+  },
+  "lanes": [
+    { "id": "ui", "label": "Tasks UI (Kanban / Drawer)" },
+    { "id": "api", "label": "Tasks API Route" },
+    { "id": "rules", "label": "RBAC & Task Rules", "variant": "exception" },
+    { "id": "storage", "label": "DB, Audit & Notifications" }
+  ],
+  "phases": [
+    { "id": "action", "label": "Request Transition", "fromCol": 0, "toCol": 1 },
+    { "id": "guard", "label": "Guards & Validation", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "commit", "label": "Persist & Notify", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["kanban", "status_api", "term_rbac", "rules_engine", "tasks_db", "audit_notify"],
+  "nodes": [
+    { "id": "kanban", "lane": "ui", "col": 0, "type": "frontend", "label": "Kanban / Drawer", "sublabel": "move or request pause", "width": 144 },
+    { "id": "status_api", "lane": "api", "col": 1, "type": "backend", "label": "POST /tasks/[id]/status", "sublabel": "Zod payload check", "width": 160 },
+    { "id": "term_rbac", "lane": "rules", "col": 2, "type": "security", "label": "Term & RBAC Guard", "sublabel": "active term + role", "tag": "403 if closed", "width": 144 },
+    { "id": "rules_engine", "lane": "rules", "col": 3, "type": "security", "label": "task-rules.ts", "sublabel": "reason + cycle check", "tag": "no DAG cycles", "width": 144 },
+    { "id": "rejected", "lane": "ui", "col": 3, "type": "external", "label": "400 / 403 Error", "sublabel": "toast feedback", "width": 136 },
+    { "id": "tasks_db", "lane": "storage", "col": 4, "type": "database", "label": "tasks & comments", "sublabel": "update status + log", "width": 144 },
+    { "id": "audit_notify", "lane": "storage", "col": 5, "type": "messagebus", "label": "audit.ts", "sublabel": "audit_logs + notify", "tag": "unblock dependents", "width": 144 }
+  ],
+  "edges": [
+    { "id": "t1", "from": "kanban", "to": "status_api", "label": "status + reason", "variant": "emphasis" },
+    { "id": "t2", "from": "status_api", "to": "term_rbac", "label": "check perms", "variant": "emphasis" },
+    { "id": "t3", "from": "term_rbac", "to": "rules_engine", "label": "allowed", "variant": "emphasis" },
+    { "id": "t4", "from": "rules_engine", "to": "rejected", "label": "invalid / cycle", "variant": "security", "role": "error" },
+    { "id": "t5", "from": "rules_engine", "to": "tasks_db", "label": "valid transition", "variant": "emphasis" },
+    { "id": "t6", "from": "tasks_db", "to": "audit_notify", "label": "write audit & alert", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Enforced Rules",
+      "items": [
+        "Closed terms are strictly read-only",
+        "Blocked tasks require a blocker task or >=5 char reason",
+        "Dependency cycle detection prevents deadlocks"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Pause Resolution",
+      "items": [
+        "Members request pause; coordinators/secretary resolve",
+        "Resolutions: reassign, block, cancel, or reject & resume"
+      ]
+    }
+  ]
+}

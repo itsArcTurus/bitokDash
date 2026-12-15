@@ -1,0 +1,232 @@
+model {
+  secretary = actor 'Association Secretary' {
+    description 'Manages association, terms, bits, invites, AI settings, and council reports'
+  }
+
+  coordinator = actor 'Bit Coordinator' {
+    description 'Leads a specific Bit, manages tasks, resolves pause requests, schedules meetings'
+  }
+
+  member = actor 'Association Member / Mentor' {
+    description 'Executes assigned tasks, claims unassigned tasks, comments, and collaborates'
+  }
+
+  llmProvider = external 'AI LLM Provider' {
+    technology 'Gemini / OpenAI-Compatible API'
+    description 'External LLM service used for AI task decomposition'
+  }
+
+  bitok = system 'Bitok Task Manager' {
+    description 'Multi-association student society task, event, and workload management platform'
+
+    frontend = container 'Frontend Web App' {
+      technology 'Next.js 15 App Router, React 19, Tailwind CSS v4'
+      description 'Client-side and RSC views for task management, analytics, meetings, and settings'
+
+      appContext = module 'App Context & Providers' {
+        technology 'src/components/providers/*'
+        description 'Holds session user, active association, term, permissions, bits, and members'
+      }
+
+      layoutShell = module 'Layout & Navigation Shell' {
+        technology 'src/components/layout/*'
+        description 'AppShell, TopPill, BottomDock, CommandPalette, NotificationPopover'
+      }
+
+      tasksUi = module 'Tasks UI Module' {
+        technology 'src/components/tasks/*, src/app/(app)/tasks'
+        description 'KanbanBoard, TaskTable, JalaliCalendar, TaskDetailDrawer, AiDecomposeModal'
+      }
+
+      analyticsUi = module 'Analytics & Reports UI' {
+        technology 'src/app/(app)/dashboard, /reports, /events/[id]'
+        description 'KPI dashboards, workload charts, critical path graph, council print report'
+      }
+
+      orgUi = module 'Org & Collaboration UI' {
+        technology 'src/app/(app)/bits, /members, /meetings, /tags, /settings'
+        description 'Bits, members table, meetings modal, tags, invites, and AI settings'
+      }
+
+      uiKit = module 'Shared UI Primitives' {
+        technology 'src/components/ui/*'
+        description 'Reusable Badge, Button, Drawer, Modal, Toast, Skeleton, JalaliDatePicker'
+      }
+    }
+
+    apiLayer = container 'Backend API Layer' {
+      technology 'Next.js 15 Route Handlers (49 routes)'
+      description 'REST JSON endpoints with Zod validation, cookie auth, and RBAC enforcement'
+
+      authApi = api 'Auth & Invites API' {
+        technology 'src/app/api/auth/*, /invites/*'
+        description 'Login, logout, session /me, password change, invite registration, demo switch'
+      }
+
+      orgApi = api 'Organization & Governance API' {
+        technology 'src/app/api/associations/*, /terms/*, /bits/*, /members/*, /tags/*'
+        description 'Multi-tenant associations, terms, bits, memberships, and tags CRUD'
+      }
+
+      tasksApi = api 'Tasks & Workflow API' {
+        technology 'src/app/api/tasks/*'
+        description 'Task CRUD, batch creation, status transitions, subtasks, comments, soft-delete restore'
+      }
+
+      aiApi = api 'AI Decomposition API' {
+        technology 'src/app/api/ai/*, /settings/ai/*'
+        description 'Decomposes goals into structured tasks and manages per-association AI config'
+      }
+
+      analyticsApi = api 'Analytics, CPM & Reports API' {
+        technology 'src/app/api/analytics/*, /events/*, /dashboard, /home, /reports/*'
+        description 'Overview, workload, bottlenecks, heatmap, critical path, audit & council reports'
+      }
+
+      collabApi = api 'Collaboration API' {
+        technology 'src/app/api/meetings/*, /messages/*, /notifications/*'
+        description 'Meetings & RSVP, direct messages, and in-app notifications'
+      }
+    }
+
+    domainLib = container 'Core Domain & Shared Libraries' {
+      technology 'TypeScript (src/lib/*)'
+      description 'Shared business rules, RBAC policy engine, auth, analytics, and utilities'
+
+      apiHelpers = library 'API Helpers' {
+        technology 'src/lib/api-helpers.ts'
+        description 'Loads auth context, effective permissions, active term, and standard JSON responses'
+      }
+
+      authLib = library 'Auth & Session' {
+        technology 'src/lib/auth.ts'
+        description 'JWT (jose), bcrypt password hashing, HTTP-only cookies, active association lookup'
+      }
+
+      permissionsLib = library 'RBAC Permissions Engine' {
+        technology 'src/lib/permissions.ts'
+        description 'Two-level RBAC (Association + Bit roles) and term writability guards'
+      }
+
+      taskRulesLib = library 'Task Rules Engine' {
+        technology 'src/lib/task-rules.ts'
+        description 'Status transition validation, dependency cycle detection, overload thresholds'
+      }
+
+      taskQueriesLib = library 'Task Queries' {
+        technology 'src/lib/task-queries.ts'
+        description 'Reusable Drizzle queries for enriched task lists'
+      }
+
+      cpmLib = library 'Critical Path Engine' {
+        technology 'src/lib/critical-path.ts'
+        description 'DAG forward/backward pass for event task scheduling and slack calculation'
+      }
+
+      workloadLib = library 'Workload Analytics' {
+        technology 'src/lib/workload-analytics.ts'
+        description 'Computes member workload, overdue risk, and bit bottlenecks'
+      }
+
+      aiDecomposerLib = library 'AI Decomposer' {
+        technology 'src/lib/ai-decomposer.ts'
+        description 'Calls Gemini or OpenAI-compatible APIs with Zod schema validation and fallback'
+      }
+
+      auditLib = library 'Audit & Notifications' {
+        technology 'src/lib/audit.ts'
+        description 'Writes audit_logs entries and dispatches in-app notifications'
+      }
+
+      constantsLib = library 'Constants & Jalali Utils' {
+        technology 'src/lib/constants.ts, jalali.ts'
+        description 'Shared enums, role types, overload thresholds, and Jalali date formatting'
+      }
+    }
+
+    dataLayer = container 'Data Access Layer' {
+      technology 'Drizzle ORM + @libsql/client (src/db/*)'
+      description 'Typed SQLite/LibSQL schema (18 tables), connection singleton, and seed scripts'
+
+      dbClient = module 'DB Client & Schema' {
+        technology 'src/db/index.ts, schema.ts'
+        description 'Drizzle ORM instance and 18 normalized relational tables'
+      }
+
+      dbBootstrap = module 'DB Bootstrap & Seeding' {
+        technology 'src/db/init-on-build.ts, seed.ts'
+        description 'Initializes schema on build and seeds demo/production data'
+      }
+    }
+
+    database = database 'LibSQL / SQLite Database' {
+      technology 'Turso (LibSQL) or local.db'
+      description 'Persistent relational storage for associations, tasks, RBAC memberships, audit logs'
+    }
+  }
+
+  // Actor relationships
+  secretary -> bitok.frontend 'Manages association, terms, bits, reports'
+  coordinator -> bitok.frontend 'Manages bit tasks, pause approvals, meetings'
+  member -> bitok.frontend 'Executes tasks, comments, chats'
+
+  // Frontend internal dependencies
+  bitok.frontend.layoutShell -[calls]-> bitok.frontend.appContext 'Reads user, association, permissions'
+  bitok.frontend.tasksUi -[calls]-> bitok.frontend.appContext 'Reads active term, permissions, bits'
+  bitok.frontend.analyticsUi -[calls]-> bitok.frontend.appContext 'Reads active term and permissions'
+  bitok.frontend.orgUi -[calls]-> bitok.frontend.appContext 'Reads association, bits, members'
+  bitok.frontend.tasksUi -[calls]-> bitok.frontend.uiKit 'Uses drawers, modals, date pickers'
+  bitok.frontend.analyticsUi -[calls]-> bitok.frontend.uiKit 'Uses cards, badges, skeletons'
+  bitok.frontend.orgUi -[calls]-> bitok.frontend.uiKit 'Uses modals, buttons, toasts'
+  bitok.frontend.layoutShell -[calls]-> bitok.frontend.uiKit 'Uses popovers and primitives'
+
+  // Frontend -> Backend API
+  bitok.frontend.appContext -[http]-> bitok.apiLayer.authApi 'GET /api/auth/me, switch association'
+  bitok.frontend.tasksUi -[http]-> bitok.apiLayer.tasksApi 'CRUD, status transitions, subtasks, comments'
+  bitok.frontend.tasksUi -[http]-> bitok.apiLayer.aiApi 'POST /api/ai/decompose'
+  bitok.frontend.analyticsUi -[http]-> bitok.apiLayer.analyticsApi 'GET analytics, critical path, reports'
+  bitok.frontend.orgUi -[http]-> bitok.apiLayer.orgApi 'Manage bits, members, terms, tags'
+  bitok.frontend.orgUi -[http]-> bitok.apiLayer.collabApi 'Manage meetings and messages'
+  bitok.frontend.orgUi -[http]-> bitok.apiLayer.aiApi 'Configure and test AI settings'
+  bitok.frontend.layoutShell -[http]-> bitok.apiLayer.collabApi 'Fetch and mark notifications read'
+
+  // Backend API -> Domain Libs
+  bitok.apiLayer.authApi -[calls]-> bitok.domainLib.authLib 'Verifies credentials & sets JWT cookies'
+  bitok.apiLayer.authApi -[calls]-> bitok.domainLib.apiHelpers 'Loads authed context & permissions'
+  bitok.apiLayer.orgApi -[calls]-> bitok.domainLib.apiHelpers 'Enforces auth & RBAC'
+  bitok.apiLayer.orgApi -[calls]-> bitok.domainLib.auditLib 'Logs governance actions'
+  bitok.apiLayer.tasksApi -[calls]-> bitok.domainLib.apiHelpers 'Enforces auth, RBAC & active term'
+  bitok.apiLayer.tasksApi -[calls]-> bitok.domainLib.taskRulesLib 'Validates transitions & cycles'
+  bitok.apiLayer.tasksApi -[calls]-> bitok.domainLib.taskQueriesLib 'Fetches enriched tasks'
+  bitok.apiLayer.tasksApi -[calls]-> bitok.domainLib.auditLib 'Logs changes & notifies assignees'
+  bitok.apiLayer.aiApi -[calls]-> bitok.domainLib.apiHelpers 'Enforces auth & RBAC'
+  bitok.apiLayer.aiApi -[calls]-> bitok.domainLib.aiDecomposerLib 'Generates task breakdown'
+  bitok.apiLayer.analyticsApi -[calls]-> bitok.domainLib.apiHelpers 'Enforces auth & workload RBAC'
+  bitok.apiLayer.analyticsApi -[calls]-> bitok.domainLib.cpmLib 'Computes event critical path'
+  bitok.apiLayer.analyticsApi -[calls]-> bitok.domainLib.workloadLib 'Computes workload & bottlenecks'
+  bitok.apiLayer.collabApi -[calls]-> bitok.domainLib.apiHelpers 'Enforces auth & meeting RBAC'
+  bitok.apiLayer.collabApi -[calls]-> bitok.domainLib.auditLib 'Creates meeting notifications & audit logs'
+
+  // Domain Lib internal dependencies
+  bitok.domainLib.apiHelpers -[calls]-> bitok.domainLib.authLib 'Resolves session & active association'
+  bitok.domainLib.apiHelpers -[calls]-> bitok.domainLib.permissionsLib 'Computes EffectivePermissions'
+  bitok.domainLib.permissionsLib -[calls]-> bitok.domainLib.constantsLib 'Uses AssociationRole & BitRole'
+  bitok.domainLib.taskRulesLib -[calls]-> bitok.domainLib.constantsLib 'Uses TaskStatus & OVERLOAD_THRESHOLDS'
+  bitok.domainLib.aiDecomposerLib -[externalApi]-> llmProvider 'HTTPS JSON prompt for task decomposition'
+
+  // Direct DB access (Coupling point: both API routes and domain libs query Drizzle directly)
+  bitok.apiLayer.authApi -[queries]-> bitok.dataLayer.dbClient 'Reads/writes users, memberships, invites'
+  bitok.apiLayer.orgApi -[queries]-> bitok.dataLayer.dbClient 'Reads/writes associations, terms, bits, tags'
+  bitok.apiLayer.tasksApi -[queries]-> bitok.dataLayer.dbClient 'Reads/writes tasks, subtasks, comments'
+  bitok.apiLayer.aiApi -[queries]-> bitok.dataLayer.dbClient 'Reads/writes ai_settings'
+  bitok.apiLayer.analyticsApi -[queries]-> bitok.dataLayer.dbClient 'Aggregates tasks, dependencies, audit_logs'
+  bitok.apiLayer.collabApi -[queries]-> bitok.dataLayer.dbClient 'Reads/writes meetings, direct_messages, notifications'
+  bitok.domainLib.authLib -[queries]-> bitok.dataLayer.dbClient 'Queries users & association_memberships'
+  bitok.domainLib.permissionsLib -[queries]-> bitok.dataLayer.dbClient 'Queries memberships, bits, terms'
+  bitok.domainLib.taskQueriesLib -[queries]-> bitok.dataLayer.dbClient 'Queries tasks with joins'
+  bitok.domainLib.auditLib -[queries]-> bitok.dataLayer.dbClient 'Inserts audit_logs & notifications'
+
+  // Data Layer -> Database
+  bitok.dataLayer.dbClient -[queries]-> bitok.database 'Executes SQL via @libsql/client'
+  bitok.dataLayer.dbBootstrap -[queries]-> bitok.database 'Initializes tables & seeds data'
+}

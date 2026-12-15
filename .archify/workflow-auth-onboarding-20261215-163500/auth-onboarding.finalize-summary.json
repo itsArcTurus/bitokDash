@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\candidate.json",
+    "sha256": "c0eabaa5cecf7d2ba8b486dfff248de1ed8d6c4b2541938ff1b41debc42adfb8",
+    "bytes": 3495
+  },
+  "artifact": {
+    "path": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\auth-onboarding.html",
+    "sha256": "783fe23ff65bd4f5208c49afe9be0f35c80ad7296e62f6c2817ea0293876197e",
+    "bytes": 942146
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\auth-onboarding.finalize.json",
+    "summaryReceipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\auth-onboarding.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-auth-onboarding-20261215-163500\\auth-onboarding.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-15T13:07:15.485Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5728,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

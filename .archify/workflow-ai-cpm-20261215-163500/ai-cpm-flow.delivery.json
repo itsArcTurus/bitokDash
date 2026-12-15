@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "145b2f48-6b39-4930-8683-2791afcded05",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\candidate.json",
+  "output": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-ai-cpm-20261215-163500\\ai-cpm-flow.html",
+  "specification": {
+    "sha256": "c78bb80c9dfe655852770eab73401715065880fe73fd043e38abd305cc16afdb",
+    "bytes": 3513
+  },
+  "artifact": {
+    "sha256": "ff10481a325919788e9dbbf0772b137e60d7f0d1d66ead8e13d31e3d1d26cbd5",
+    "bytes": 942101
+  }
+}

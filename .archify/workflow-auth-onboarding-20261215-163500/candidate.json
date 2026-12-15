@@ -1,0 +1,60 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Auth, RBAC Context & Invite Onboarding Flow",
+    "subtitle": "How users authenticate, join via invite token, and load association/bit permissions",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-auth-onboarding-20261215-163500/auth-onboarding.html"
+  },
+  "lanes": [
+    { "id": "client", "label": "Frontend (AppProvider & Auth UI)" },
+    { "id": "api", "label": "Auth & Invites API" },
+    { "id": "domain", "label": "Auth & RBAC Engine" },
+    { "id": "db", "label": "LibSQL / Drizzle DB" }
+  ],
+  "phases": [
+    { "id": "entry", "label": "Login / Invite", "fromCol": 0, "toCol": 1 },
+    { "id": "verify", "label": "Verify & Issue JWT", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "hydrate", "label": "Hydrate Context", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["user_ui", "login_api", "auth_lib", "me_api", "rbac_lib", "app_ctx"],
+  "nodes": [
+    { "id": "user_ui", "lane": "client", "col": 0, "type": "frontend", "label": "Login / Invite Page", "sublabel": "credentials or token", "width": 144 },
+    { "id": "login_api", "lane": "api", "col": 1, "type": "backend", "label": "POST /api/auth/login", "sublabel": "or register-invite", "width": 144 },
+    { "id": "auth_lib", "lane": "domain", "col": 2, "type": "security", "label": "src/lib/auth.ts", "sublabel": "bcrypt + HS256 JWT", "tag": "14d cookie", "width": 144 },
+    { "id": "users_db", "lane": "db", "col": 2, "type": "database", "label": "users & invites", "sublabel": "verify hash / token", "width": 144 },
+    { "id": "me_api", "lane": "api", "col": 3, "type": "backend", "label": "GET /api/auth/me", "sublabel": "session + assoc cookie", "width": 144 },
+    { "id": "rbac_lib", "lane": "domain", "col": 4, "type": "security", "label": "permissions.ts", "sublabel": "2-level RBAC resolver", "tag": "assoc + bit roles", "width": 144 },
+    { "id": "members_db", "lane": "db", "col": 4, "type": "database", "label": "memberships & terms", "sublabel": "active association", "width": 144 },
+    { "id": "app_ctx", "lane": "client", "col": 5, "type": "frontend", "label": "AppProvider State", "sublabel": "me, permissions, bits", "width": 144 }
+  ],
+  "edges": [
+    { "id": "e1", "from": "user_ui", "to": "login_api", "label": "submit", "variant": "emphasis" },
+    { "id": "e2", "from": "login_api", "to": "auth_lib", "label": "verify & sign", "variant": "emphasis" },
+    { "id": "e3", "from": "auth_lib", "to": "users_db", "label": "lookup user", "variant": "default" },
+    { "id": "e4", "from": "auth_lib", "to": "me_api", "label": "set HTTP-only cookie", "variant": "emphasis" },
+    { "id": "e5", "from": "me_api", "to": "rbac_lib", "label": "resolve perms", "variant": "emphasis" },
+    { "id": "e6", "from": "rbac_lib", "to": "members_db", "label": "query roles", "variant": "default" },
+    { "id": "e7", "from": "rbac_lib", "to": "app_ctx", "label": "EffectivePermissions", "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Session & Multi-Tenant Cookies",
+      "items": [
+        "bitok_session (HS256 JWT, 14d, httpOnly)",
+        "bitok_assoc stores active association across switches"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Two-Level RBAC",
+      "items": [
+        "Association role: secretary | member",
+        "Bit role: coordinator | member | mentor"
+      ]
+    }
+  ]
+}

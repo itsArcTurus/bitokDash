@@ -5,9 +5,6 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import {
   ArrowUpLeft,
-  BarChart3,
-  CalendarClock,
-  CalendarPlus,
   Check,
   CheckCircle2,
   Circle,
@@ -21,7 +18,6 @@ import { Button } from "@/components/ui/button";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
-import { MeetingModal } from "@/components/meetings/meeting-modal";
 import { ROLE_LABELS, TASK_STATUS_META, type TaskStatus } from "@/lib/constants";
 import {
   formatJalali,
@@ -133,18 +129,18 @@ const HEALTH_META: Record<
 > = {
   healthy: {
     pillClass:
-      "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70",
-    barClass: "bg-emerald-500",
+      "bg-[var(--bg-recessed)] text-emerald-700 border-[var(--border-hairline)] dark:text-emerald-400",
+    barClass: "bg-emerald-600/80 dark:bg-emerald-500/80",
   },
   at_risk: {
     pillClass:
-      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70",
-    barClass: "bg-amber-500",
+      "bg-[var(--bg-recessed)] text-amber-700 border-[var(--border-hairline)] dark:text-amber-400",
+    barClass: "bg-amber-600/80 dark:bg-amber-500/80",
   },
   critical: {
     pillClass:
-      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70",
-    barClass: "bg-rose-500",
+      "bg-rose-500/8 text-rose-700 border-rose-500/20 dark:bg-rose-500/12 dark:text-rose-300 dark:border-rose-500/25",
+    barClass: "bg-rose-600/85 dark:bg-rose-500/85",
   },
 };
 
@@ -163,7 +159,6 @@ export default function HomePage() {
   const [data, setData] = useState<HomeApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
-  const [meetingModalOpen, setMeetingModalOpen] = useState(false);
   const [rsvpPendingId, setRsvpPendingId] = useState<string | null>(null);
 
   const loadHome = useCallback(async () => {
@@ -266,57 +261,28 @@ export default function HomePage() {
     : data.upcomingMeetings.slice(0, 2);
 
   return (
-    <div className="space-y-5">
-      {/* Calm Daily Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg font-bold text-[var(--ink-primary)]">
-              سلام{me?.user.fullName ? `، ${me.user.fullName}` : ""}
-            </h1>
-            <Badge className="bg-[var(--accent-soft)] text-[var(--accent)] border-transparent">
-              {ROLE_VIEW_LABELS[data.roleView]}
-            </Badge>
-          </div>
-          <p className="text-xs text-[var(--ink-muted)] tabular-nums">
-            امروز {formatJalali(new Date(), "long")}
-            {me?.activeTerm ? ` · ${me.activeTerm.name}` : ""}
-          </p>
+    <div className="space-y-6">
+      {/* Minimal Borderless Greeting Header — Actions live in Command Bar (Ctrl+K) */}
+      <header className="flex flex-wrap items-baseline justify-between gap-4 pt-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--ink-primary)]">
+            سلام{me?.user.fullName ? `، ${me.user.fullName}` : ""}
+          </h1>
+          <Badge className="bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]">
+            {ROLE_VIEW_LABELS[data.roleView]}
+          </Badge>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {me?.permissions.canCreateAnyMeeting && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setMeetingModalOpen(true)}
-            >
-              <CalendarPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>تنظیم جلسه</span>
-            </Button>
-          )}
-          <Link
-            href="/meetings"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-          >
-            <CalendarClock className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
-            <span>تقویم و جلسات</span>
-          </Link>
-          <Link
-            href="/dashboard"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-[var(--ink-muted)]" strokeWidth={1.75} />
-            <span>داشبورد تحلیلی</span>
-          </Link>
-        </div>
+        <p className="text-xs text-[var(--ink-muted)] tabular-nums">
+          امروز {formatJalali(new Date(), "long")}
+          {me?.activeTerm ? ` · ${me.activeTerm.name}` : ""}
+        </p>
       </header>
 
       {/* Strict Role-Aware Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Column 1: Daily Agenda */}
         <section
-          className={`${col1Span} rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-5`}
+          className={`${col1Span} rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-6`}
         >
           <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
             <h2 className="text-sm font-bold text-[var(--ink-primary)]">
@@ -329,14 +295,14 @@ export default function HomePage() {
           </div>
 
           {/* Sub-section 1: Today's Meetings */}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
+              <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
                 {hasTodayMeetings ? "جلسات امروز" : "نزدیک‌ترین جلسه پیش‌رو"}
               </h3>
               <Link
                 href="/meetings"
-                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
               >
                 <span>همه جلسات</span>
                 <ArrowUpLeft className="h-3 w-3" strokeWidth={1.75} />
@@ -344,17 +310,17 @@ export default function HomePage() {
             </div>
 
             {displayedMeetings.length === 0 ? (
-              <div className="rounded-xl bg-[var(--bg-recessed)]/60 px-3 py-4 text-center text-xs text-[var(--ink-muted)]">
+              <div className="py-4 text-center text-xs text-[var(--ink-subtle)]">
                 جلسه‌ای برای امروز یا روزهای نزدیک ثبت نشده است.
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60">
+              <div className="divide-y divide-[var(--border-hairline)]">
                 {displayedMeetings.map((m) => (
-                  <div key={m.id} className="p-3 space-y-1.5">
+                  <div key={m.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <Link
                         href="/meetings"
-                        className="text-xs font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors truncate"
+                        className="text-[13px] font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors truncate"
                       >
                         {m.title}
                       </Link>
@@ -364,14 +330,14 @@ export default function HomePage() {
                           variant="secondary"
                           loading={rsvpPendingId === m.id}
                           onClick={() => quickAcceptMeeting(m.id)}
-                          className="h-6 px-2 text-[10px] shrink-0"
+                          className="h-6 px-2 text-[11px] shrink-0"
                         >
                           <Check className="h-3 w-3" strokeWidth={2} />
                           <span>تایید حضور</span>
                         </Button>
                       )}
                       {m.myStatus === "accepted" && (
-                        <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70 text-[10px] shrink-0">
+                        <Badge className="bg-[var(--bg-recessed)] text-emerald-700 border-[var(--border-hairline)] dark:text-emerald-400 text-[10px] shrink-0">
                           تاییدشده
                         </Badge>
                       )}
@@ -400,14 +366,14 @@ export default function HomePage() {
           </div>
 
           {/* Sub-section 2: Today's Tasks */}
-          <div className="space-y-2.5">
+          <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
+              <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
                 تسک‌های امروز
               </h3>
               <Link
                 href="/tasks?mine=true"
-                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
               >
                 <span>کارتابل من</span>
                 <ArrowUpLeft className="h-3 w-3" strokeWidth={1.75} />
@@ -415,7 +381,7 @@ export default function HomePage() {
             </div>
 
             {data.todayTasks.length === 0 ? (
-              <div className="rounded-xl bg-[var(--bg-recessed)]/60 px-3 py-5 text-center text-xs text-[var(--ink-muted)]">
+              <div className="py-5 text-center text-xs text-[var(--ink-subtle)]">
                 همه کارهای فوری امروز انجام شده‌اند.
               </div>
             ) : (
@@ -423,18 +389,18 @@ export default function HomePage() {
                 {data.todayTasks.map((t) => (
                   <div
                     key={t.id}
-                    className="py-2.5 first:pt-0.5 last:pb-0 flex items-start gap-2"
+                    className="py-3 first:pt-0 last:pb-0 flex items-start gap-2.5"
                   >
                     {t.isAssignedToMe && (
                       <button
                         type="button"
                         onClick={() => toggleMyTaskComplete(t)}
                         title="تکمیل سریع"
-                        className="mt-0.5 text-[var(--ink-muted)] hover:text-emerald-600 cursor-pointer shrink-0"
+                        className="mt-0.5 text-[var(--ink-muted)] hover:text-emerald-600 cursor-pointer shrink-0 transition-colors"
                       >
                         {t.status === "completed" ? (
                           <CheckCircle2
-                            className="h-4 w-4 text-emerald-600"
+                            className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
                             strokeWidth={1.75}
                           />
                         ) : (
@@ -449,7 +415,7 @@ export default function HomePage() {
                       className="flex-1 min-w-0 text-right group cursor-pointer"
                     >
                       <div
-                        className={`text-xs font-medium truncate transition-colors ${
+                        className={`text-[13px] font-medium truncate transition-colors ${
                           t.status === "completed"
                             ? "line-through text-[var(--ink-subtle)]"
                             : "text-[var(--ink-primary)] group-hover:text-[var(--accent)]"
@@ -457,7 +423,7 @@ export default function HomePage() {
                       >
                         {t.title}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--ink-muted)]">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--ink-muted)]">
                         <span
                           className="h-1.5 w-1.5 rounded-full shrink-0"
                           style={{ backgroundColor: t.bitColor }}
@@ -469,7 +435,7 @@ export default function HomePage() {
                             t.relativeDeadline.isOverdue
                               ? "text-rose-600 dark:text-rose-400 font-semibold"
                               : t.relativeDeadline.label === "امروز"
-                                ? "text-amber-700 dark:text-amber-300 font-medium"
+                                ? "text-amber-700 dark:text-amber-400 font-medium"
                                 : ""
                           }`}
                         >
@@ -490,19 +456,19 @@ export default function HomePage() {
 
           {/* Sub-section 3: Upcoming Events */}
           {data.upcomingEvents.length > 0 && (
-            <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
-              <h3 className="text-xs font-semibold text-[var(--ink-primary)]">
+            <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
+              <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
                 رویدادهای نزدیک
               </h3>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {data.upcomingEvents.map((ev) => (
                   <Link
                     key={ev.id}
                     href={`/events/${ev.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] hover:border-[var(--accent)] transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] hover:border-[var(--border-strong)] transition-colors"
                   >
                     <span
-                      className="h-2 w-2 rounded-full shrink-0"
+                      className="h-1.5 w-1.5 rounded-full shrink-0"
                       style={{ backgroundColor: ev.color }}
                     />
                     <span className="font-medium text-[var(--ink-primary)]">
@@ -522,7 +488,7 @@ export default function HomePage() {
 
         {/* Column 2: My Involved Events */}
         <section
-          className={`${col2Span} rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3.5`}
+          className={`${col2Span} rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
             <h2 className="text-sm font-bold text-[var(--ink-primary)]">
@@ -534,7 +500,7 @@ export default function HomePage() {
           </div>
 
           {data.myEvents.length === 0 ? (
-            <div className="rounded-xl bg-[var(--bg-recessed)]/60 px-4 py-10 text-center text-xs text-[var(--ink-muted)]">
+            <div className="py-10 text-center text-xs text-[var(--ink-subtle)]">
               در حال حاضر رویدادی مرتبط با شما یا بیت‌هایتان ثبت نشده است.
             </div>
           ) : (
@@ -548,31 +514,31 @@ export default function HomePage() {
                 return (
                   <div
                     key={ev.id}
-                    className="py-3.5 first:pt-1 last:pb-1 space-y-2.5"
+                    className="py-4 first:pt-1 last:pb-1 space-y-3"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2">
                           <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            className="h-2 w-2 rounded-full shrink-0"
                             style={{ backgroundColor: ev.color }}
                           />
                           <Link
                             href={`/events/${ev.id}`}
-                            className="text-sm font-bold text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors truncate"
+                            className="text-sm font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors truncate"
                           >
                             {ev.name}
                           </Link>
                         </div>
                         {relTarget && (
-                          <div className="text-[11px] text-[var(--ink-muted)] tabular-nums pr-4.5">
+                          <div className="text-[11px] text-[var(--ink-muted)] tabular-nums pr-4">
                             زمان هدف: {formatJalali(ev.targetDate, "short")} (
                             {relTarget.label})
                           </div>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0">
                         <Badge className={`${health.pillClass} tabular-nums`}>
                           <span>{ev.healthLabel}</span>
                           <span>·</span>
@@ -580,7 +546,7 @@ export default function HomePage() {
                         </Badge>
                         <Link
                           href={`/events/${ev.id}`}
-                          className="inline-flex h-6 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors"
+                          className="inline-flex h-6 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] transition-colors"
                         >
                           <GitBranch className="h-3 w-3" strokeWidth={1.75} />
                           <span>مسیر بحرانی</span>
@@ -589,7 +555,7 @@ export default function HomePage() {
                     </div>
 
                     {/* Progress bar */}
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
                         <span>
                           {toPersianDigits(ev.completedTasks)} از{" "}
@@ -603,7 +569,7 @@ export default function HomePage() {
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${ev.progress}%` }}
-                          transition={{ duration: 0.35, ease: "easeOut" }}
+                          transition={{ duration: 0.3, ease: "easeOut" }}
                           className={`h-full rounded-full ${health.barClass}`}
                         />
                       </div>
@@ -615,7 +581,7 @@ export default function HomePage() {
                         {ev.participatingBits.map((b) => (
                           <span
                             key={b.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-recessed)]/60 px-2 py-0.5 text-[10px] text-[var(--ink-muted)]"
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[var(--bg-recessed)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]"
                           >
                             <span
                               className="h-1.5 w-1.5 rounded-full"
@@ -634,15 +600,15 @@ export default function HomePage() {
                         onClick={() =>
                           setFocusedTaskId(ev.nextCriticalTask!.id)
                         }
-                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--bg-recessed)]/70 px-2.5 py-1.5 text-right text-[11px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                        className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--bg-recessed)] px-3 py-2 text-right text-xs hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                       >
                         <span className="truncate text-[var(--ink-primary)]">
-                          <span className="font-semibold text-[var(--ink-muted)]">
-                            گام بعدی مسیر بحرانی:{" "}
+                          <span className="font-medium text-[var(--ink-muted)]">
+                            گام بعدی:{" "}
                           </span>
                           {ev.nextCriticalTask.title}
                         </span>
-                        <span className="shrink-0 text-[10px] text-[var(--ink-muted)]">
+                        <span className="shrink-0 text-[11px] text-[var(--ink-muted)]">
                           {ev.nextCriticalTask.bitName}
                         </span>
                       </button>
@@ -656,7 +622,7 @@ export default function HomePage() {
 
         {/* Column 3: Strictly Role-Dependent Panel (Secretary or Coordinator ONLY) */}
         {data.rolePanel?.kind === "secretary_bits" && (
-          <section className="lg:col-span-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+          <section className="lg:col-span-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <h2 className="text-sm font-bold text-[var(--ink-primary)]">
                 وضعیت سلامت هر بیت
@@ -675,8 +641,8 @@ export default function HomePage() {
                     href={`/bits/${b.slug}`}
                     className="block py-3 first:pt-1 last:pb-1 group"
                   >
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
                         <span
                           className="h-2 w-2 rounded-full shrink-0"
                           style={{ backgroundColor: b.color }}
@@ -695,7 +661,7 @@ export default function HomePage() {
                       />
                     </div>
 
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
                       <span>{toPersianDigits(b.open)} باز</span>
                       {b.overdue > 0 && (
                         <span className="text-rose-600 dark:text-rose-400 font-medium">
@@ -703,7 +669,7 @@ export default function HomePage() {
                         </span>
                       )}
                       {b.blocked > 0 && (
-                        <span className="text-amber-700 dark:text-amber-300 font-medium">
+                        <span className="text-amber-700 dark:text-amber-400 font-medium">
                           {toPersianDigits(b.blocked)} متوقف
                         </span>
                       )}
@@ -716,7 +682,7 @@ export default function HomePage() {
         )}
 
         {data.rolePanel?.kind === "coordinator_overview" && (
-          <section className="lg:col-span-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4">
+          <section className="lg:col-span-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-5">
             <div className="border-b border-[var(--border-hairline)] pb-3">
               <h2 className="text-sm font-bold text-[var(--ink-primary)]">
                 سلامت بیت من و کل رویدادها
@@ -728,17 +694,17 @@ export default function HomePage() {
               <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
                 بیت تحت هماهنگی من
               </h3>
-              <div className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60">
+              <div className="divide-y divide-[var(--border-hairline)]">
                 {data.rolePanel.myBits.map((b) => {
                   const health = HEALTH_META[b.healthStatus];
                   return (
                     <Link
                       key={b.id}
                       href={`/bits/${b.slug}`}
-                      className="block p-3 group"
+                      className="block py-3 first:pt-1 last:pb-1 group"
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
                           <span
                             className="h-2 w-2 rounded-full shrink-0"
                             style={{ backgroundColor: b.color }}
@@ -757,7 +723,7 @@ export default function HomePage() {
                         />
                       </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10px] text-[var(--ink-muted)] tabular-nums">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 text-[11px] text-[var(--ink-muted)] tabular-nums">
                         <span>{toPersianDigits(b.open)} باز</span>
                         {b.overdue > 0 && (
                           <span className="text-rose-600 dark:text-rose-400 font-medium">
@@ -765,7 +731,7 @@ export default function HomePage() {
                           </span>
                         )}
                         {b.blocked > 0 && (
-                          <span className="text-amber-700 dark:text-amber-300 font-medium">
+                          <span className="text-amber-700 dark:text-amber-400 font-medium">
                             {toPersianDigits(b.blocked)} متوقف
                           </span>
                         )}
@@ -829,12 +795,6 @@ export default function HomePage() {
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadHome}
         onSelectTask={(id) => setFocusedTaskId(id)}
-      />
-
-      <MeetingModal
-        open={meetingModalOpen}
-        onClose={() => setMeetingModalOpen(false)}
-        onCreated={loadHome}
       />
     </div>
   );

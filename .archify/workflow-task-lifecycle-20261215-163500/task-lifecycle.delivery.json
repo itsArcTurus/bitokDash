@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ec14c812-0cfc-4a2e-a0ae-5b5fa27f2b28",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-task-lifecycle-20261215-163500\\candidate.json",
+  "output": "C:\\Users\\sadeg\\Desktop\\Anjoman Task manger\\.archify\\workflow-task-lifecycle-20261215-163500\\task-lifecycle.html",
+  "specification": {
+    "sha256": "a21be3c913a14ea476d3a5adb42420974b8ce6ca21633d26cf252487bd40b58c",
+    "bytes": 3421
+  },
+  "artifact": {
+    "sha256": "29ec0f6b0de426a5dfb8dc8ffdb1536e328f02783140cd96840f4e15bcb9613d",
+    "bytes": 941644
+  }
+}

@@ -1,0 +1,72 @@
+specification {
+  element actor {
+    style {
+      shape person
+      color slate
+    }
+  }
+
+  element system {
+    style {
+      color primary
+    }
+  }
+
+  element container {
+    style {
+      color blue
+    }
+  }
+
+  element module {
+    style {
+      color indigo
+    }
+  }
+
+  element api {
+    style {
+      color sky
+    }
+  }
+
+  element library {
+    style {
+      color green
+    }
+  }
+
+  element database {
+    style {
+      shape storage
+      color amber
+    }
+  }
+
+  element external {
+    style {
+      color muted
+      border dashed
+    }
+  }
+
+  relationship http {
+    line solid
+    color sky
+  }
+
+  relationship calls {
+    line solid
+    color slate
+  }
+
+  relationship queries {
+    line solid
+    color amber
+  }
+
+  relationship externalApi {
+    line dashed
+    color indigo
+  }
+}

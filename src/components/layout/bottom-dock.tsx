@@ -108,7 +108,7 @@ export function BottomDock({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 440, damping: 32 }}
-            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-[min(92vw,420px)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-2xl"
+            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-[min(92vw,420px)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)]"
           >
             <div className="px-2 pb-2 text-[11px] font-semibold text-[var(--ink-muted)]">
               ماژول‌های سامانه
@@ -148,7 +148,7 @@ export function BottomDock({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 440, damping: 32 }}
-            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-[min(94vw,430px)] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 shadow-2xl space-y-3"
+            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-[min(94vw,430px)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)] space-y-3"
           >
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
               <span className="text-xs font-bold text-[var(--ink-primary)]">
@@ -224,10 +224,10 @@ export function BottomDock({
         )}
       </AnimatePresence>
 
-      {/* The Floating 5-Icon Dock */}
+      {/* The Floating 4-Icon Dock (Home moved to Top Header) */}
       <nav
         aria-label="نوار ابزار پایین"
-        className="flex items-center gap-1 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-2 py-1.5 shadow-2xl"
+        className="flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md p-1.5 shadow-[var(--shadow-elevated)]"
       >
         <button
           type="button"
@@ -235,29 +235,15 @@ export function BottomDock({
             setOpenMenu((m) => (m === "modules" ? null : "modules"))
           }
           title="ماژول‌ها"
-          className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
             openMenu === "modules"
-              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+              ? "bg-[var(--bg-recessed)] text-[var(--ink-primary)] font-semibold"
               : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           }`}
         >
           <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
           <span className="hidden sm:inline">ماژول‌ها</span>
         </button>
-
-        <Link
-          href="/"
-          onClick={() => setOpenMenu(null)}
-          title="خانه"
-          className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
-            pathname === "/"
-              ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-              : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-          }`}
-        >
-          <Home className="h-4 w-4" strokeWidth={1.75} />
-          <span className="hidden sm:inline">خانه</span>
-        </Link>
 
         <button
           type="button"
@@ -266,7 +252,7 @@ export function BottomDock({
             onOpenCommandPalette();
           }}
           title="خط فرمان، ساخت سریع تسک و AI (Ctrl+K)"
-          className="flex items-center gap-1.5 rounded-xl bg-[var(--bg-recessed)] border border-[var(--border-hairline)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--accent)] transition-colors cursor-pointer"
+          className="flex items-center gap-2 rounded-lg bg-[var(--bg-recessed)] border border-[var(--border-hairline)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
           <Search className="h-3.5 w-3.5 sm:hidden" strokeWidth={1.75} />
@@ -283,16 +269,16 @@ export function BottomDock({
             setOpenMenu((m) => (m === "comms" ? null : "comms"));
           }}
           title="ارتباطات و پیام‌رسان"
-          className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+          className={`relative flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
             openMenu === "comms"
-              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+              ? "bg-[var(--bg-recessed)] text-[var(--ink-primary)] font-semibold"
               : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           }`}
         >
           <MessageSquare className="h-4 w-4" strokeWidth={1.75} />
           <span className="hidden sm:inline">ارتباطات</span>
           {unreadCount > 0 && (
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white tabular-nums">
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-white tabular-nums">
               {toPersianDigits(unreadCount)}
             </span>
           )}
@@ -302,9 +288,9 @@ export function BottomDock({
           href="/dashboard"
           onClick={() => setOpenMenu(null)}
           title="داشبورد"
-          className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
             pathname.startsWith("/dashboard")
-              ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+              ? "bg-[var(--bg-recessed)] text-[var(--ink-primary)] font-semibold"
               : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           }`}
         >

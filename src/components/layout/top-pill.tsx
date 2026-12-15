@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Home,
   KeyRound,
   LogOut,
   Moon,
@@ -28,6 +29,7 @@ const DEMO_ROLES = [
 ];
 
 export function TopPill() {
+  const pathname = usePathname();
   const router = useRouter();
   const {
     me,
@@ -69,20 +71,36 @@ export function TopPill() {
   };
 
   return (
-    <header className="no-print sticky top-0 z-30 w-full px-4 sm:px-6 pt-3 pb-2 bg-[var(--bg-canvas)]/85 backdrop-blur-md">
-      <div className="mx-auto max-w-[1380px] flex items-center justify-between gap-3">
-        {/* Right (RTL start): Minimal Brand Mark + Assoc/Term */}
+    <header className="no-print sticky top-0 z-30 w-full border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]/90 backdrop-blur-md">
+      <div className="mx-auto max-w-[1380px] flex items-center justify-between gap-4 px-4 sm:px-6 h-14">
+        {/* Right (RTL start): Brand + Home + Assoc switcher */}
         <div className="flex items-center gap-2 min-w-0">
           <Link
             href="/"
-            className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:bg-[var(--bg-hover)] transition-colors"
+            className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent)] text-white text-xs font-bold">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-bold">
               ب
             </span>
-            <span className="text-xs font-bold text-[var(--ink-primary)] hidden sm:inline">
+            <span className="text-[13px] font-bold text-[var(--ink-primary)] hidden sm:inline">
               {me?.association.name ?? "بیتوک"}
             </span>
+          </Link>
+
+          <span className="h-4 w-px bg-[var(--border-hairline)]" />
+
+          <Link
+            href="/"
+            title="خانه"
+            aria-label="خانه"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+              pathname === "/"
+                ? "bg-[var(--bg-recessed)] text-[var(--ink-primary)] font-semibold"
+                : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            }`}
+          >
+            <Home className="h-4 w-4" strokeWidth={1.75} />
+            <span className="hidden sm:inline">خانه</span>
           </Link>
 
           {me && me.associations.length > 1 && (
@@ -90,7 +108,7 @@ export function TopPill() {
               aria-label="تغییر انجمن"
               value={me.association.id}
               onChange={(e) => switchAssociation(e.target.value)}
-              className="h-8 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--ink-primary)] outline-none cursor-pointer hidden md:block"
+              className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--ink-primary)] outline-none cursor-pointer hidden md:block"
             >
               {me.associations.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -101,52 +119,47 @@ export function TopPill() {
           )}
         </div>
 
-        {/* Center Wireframe Pill: Date/Time + Sync Status + Inbox */}
-        <div className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-xs">
-          <span className="text-xs font-medium text-[var(--ink-primary)] tabular-nums whitespace-nowrap px-1">
+        {/* Center: Date/Time + Quiet AI Status + Term + Notifications */}
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 h-9">
+          <span className="text-xs font-medium text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
             {clockText || "امروز"}
           </span>
 
-          <span className="h-4 w-px bg-[var(--border-hairline)] hidden sm:block" />
-
           {me && (
-            <Link
-              href={me.permissions.isSecretary ? "/settings#ai-settings" : "/settings"}
-              title={
-                me.aiStatus.connected
-                  ? `کلید API هوش مصنوعی متصل است (${me.aiStatus.provider === "gemini" ? "Gemini" : "OpenAI"})`
-                  : "کلید API هوش مصنوعی متصل نیست — برای تنظیم کلیک کنید"
-              }
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                me.aiStatus.connected
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                  : "bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
+            <>
+              <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden sm:block" />
+              <Link
+                href={me.permissions.isSecretary ? "/settings#ai-settings" : "/settings"}
+                title={
                   me.aiStatus.connected
-                    ? "bg-emerald-500 animate-pulse"
-                    : "bg-rose-500"
-                }`}
-              />
-              {me.aiStatus.connected ? (
-                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-              ) : (
-                <KeyRound className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
-              <span>{me.aiStatus.connected ? "AI متصل" : "AI غیرمتصل"}</span>
-            </Link>
+                    ? `کلید API هوش مصنوعی متصل است (${me.aiStatus.provider === "gemini" ? "Gemini" : "OpenAI"})`
+                    : "کلید API هوش مصنوعی متصل نیست — برای تنظیم کلیک کنید"
+                }
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] transition-colors"
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    me.aiStatus.connected ? "bg-emerald-600 dark:bg-emerald-400" : "bg-[var(--ink-subtle)]"
+                  }`}
+                />
+                {me.aiStatus.connected ? (
+                  <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+                ) : (
+                  <KeyRound className="h-3 w-3" strokeWidth={1.75} />
+                )}
+                <span>{me.aiStatus.connected ? "AI متصل" : "AI غیرمتصل"}</span>
+              </Link>
+            </>
           )}
 
           {me && me.terms.length > 0 && (
             <>
-              <span className="h-4 w-px bg-[var(--border-hairline)] hidden md:block" />
+              <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden md:block" />
               <select
                 aria-label="دوره فعال"
                 value={selectedTermId ?? ""}
                 onChange={(e) => setSelectedTermId(e.target.value)}
-                className="hidden md:block whitespace-nowrap shrink-0 bg-transparent text-[11px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] outline-none cursor-pointer pl-1"
+                className="hidden md:block whitespace-nowrap shrink-0 bg-transparent text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] outline-none cursor-pointer pl-1"
               >
                 {me.terms.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -157,7 +170,7 @@ export function TopPill() {
             </>
           )}
 
-          <span className="h-4 w-px bg-[var(--border-hairline)]" />
+          <span className="h-3.5 w-px bg-[var(--border-hairline)]" />
 
           <NotificationPopover />
         </div>
@@ -169,10 +182,10 @@ export function TopPill() {
               type="button"
               onClick={() => setProfileOpen((o) => !o)}
               aria-label="حساب کاربری"
-              className="flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 pl-2.5 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 h-9 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               <span
-                className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-white"
                 style={{ backgroundColor: me.user.avatarColor }}
               >
                 {me.user.fullName.slice(0, 1)}
@@ -195,7 +208,7 @@ export function TopPill() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 4, scale: 0.97 }}
                   transition={{ duration: 0.14 }}
-                  className="absolute left-0 top-full z-50 mt-2 w-72 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 shadow-xl space-y-2.5"
+                  className="absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)] space-y-3"
                 >
                   <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] pb-2.5">
                     <span

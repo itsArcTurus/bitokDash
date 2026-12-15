@@ -13,11 +13,11 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-xs",
+    "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent",
   secondary:
     "bg-[var(--bg-recessed)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)]",
   outline:
-    "bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-[var(--border-hairline)]",
+    "bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] border border-[var(--border-hairline)]",
   ghost:
     "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] border border-transparent",
   danger:
@@ -25,8 +25,8 @@ const VARIANT_CLASSES: Record<Variant, string> = {
 };
 
 const SIZE_CLASSES: Record<Size, string> = {
-  sm: "h-8 px-2.5 text-xs rounded-lg gap-1.5",
-  md: "h-9 px-3.5 text-sm rounded-lg gap-2",
+  sm: "h-8 px-3 text-xs rounded-lg gap-1.5",
+  md: "h-9 px-4 text-[13px] rounded-lg gap-2",
   lg: "h-10 px-4 text-sm rounded-xl gap-2",
 };
 
