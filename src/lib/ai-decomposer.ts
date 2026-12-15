@@ -16,22 +16,91 @@ export interface DecomposeResult {
   model?: string;
   summary: string;
   tasks: ProposedTask[];
+  errorDetail?: string;
 }
 
 const ProposedTaskSchema = z.object({
-  tempId: z.string().min(1),
-  title: z.string().min(2),
-  description: z.string().default(""),
-  priority: z.enum(["low", "normal", "high"]).default("normal"),
-  relativeDaysFromNow: z.number().int().min(0).max(180).default(5),
+  tempId: z.coerce.string().min(1),
+  title: z.string().trim().min(2),
+  description: z.string().optional().default(""),
+  priority: z.enum(["low", "normal", "high"]).catch("normal"),
+  relativeDaysFromNow: z.coerce
+    .number()
+    .catch(5)
+    .transform((n) => Math.max(0, Math.min(180, Math.round(n)))),
   dependsOnTempId: z.string().nullable().optional().default(null),
-  subtasks: z.array(z.string().min(1)).max(8).default([]),
+  subtasks: z
+    .array(z.string().trim())
+    .transform((arr) => arr.filter((s) => s.length > 0).slice(0, 8))
+    .default([]),
 });
 
 const AiResponseSchema = z.object({
-  summary: z.string().min(2),
-  tasks: z.array(ProposedTaskSchema).min(2).max(12),
+  summary: z.string().trim().min(2),
+  tasks: z.array(ProposedTaskSchema).min(1).max(12),
 });
+
+function normalizeApiKey(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw.trim().replace(/^["']+|["']+$/g, "").trim();
+  return cleaned || undefined;
+}
+
+function normalizeGeminiModel(raw?: string): string {
+  const cleaned = (raw || "").trim().replace(/^models\//i, "");
+  return cleaned || "gemini-2.5-flash";
+}
+
+function extractGeminiResponseText(data: unknown): string {
+  const candidates = (
+    data as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{ text?: unknown; thought?: unknown }>;
+        };
+      }>;
+    }
+  )?.candidates;
+  const parts = candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return "";
+
+  // Gemini 2.5 / 3.x thinking models may put `{ thought: true, text: "..." }` before the answer part.
+  const nonThoughtText = parts
+    .filter((p) => !p?.thought && typeof p?.text === "string")
+    .map((p) => p.text as string)
+    .join("\n")
+    .trim();
+
+  if (nonThoughtText) return nonThoughtText;
+
+  return parts
+    .filter((p) => typeof p?.text === "string")
+    .map((p) => p.text as string)
+    .join("\n")
+    .trim();
+}
+
+async function readApiErrorDetail(res: Response): Promise<string> {
+  try {
+    const raw = await res.text();
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: { message?: string; status?: string };
+        message?: string;
+      };
+      const msg = parsed?.error?.message || parsed?.message;
+      const status = parsed?.error?.status;
+      if (msg) {
+        return `HTTP ${res.status}${status ? ` (${status})` : ""}: ${msg}`;
+      }
+    } catch {
+      // non-JSON error body
+    }
+    return `HTTP ${res.status}${raw ? `: ${raw.slice(0, 200)}` : ""}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
 
 function extractJsonText(raw: string): string {
   const trimmed = raw.trim();
@@ -266,11 +335,11 @@ ${input.goal}`;
     process.env.AI_PROVIDER ||
     "gemini"
   ).toLowerCase();
-  const overrideKey = override?.apiKey?.trim();
+  const overrideKey = normalizeApiKey(override?.apiKey);
   const geminiKey =
     overrideKey && provider === "gemini"
       ? overrideKey
-      : process.env.GEMINI_API_KEY?.trim();
+      : normalizeApiKey(process.env.GEMINI_API_KEY);
   const openAiBase =
     override?.baseUrl?.trim() ||
     process.env.AI_BASE_URL?.trim() ||
@@ -280,52 +349,84 @@ ${input.goal}`;
   const openAiKey =
     overrideKey && provider === "openai"
       ? overrideKey
-      : process.env.AI_API_KEY?.trim();
+      : normalizeApiKey(process.env.AI_API_KEY);
+
+  let errorDetail: string | undefined;
 
   try {
     if (provider === "gemini" && geminiKey) {
-      const model =
-        override?.model?.trim() ||
-        process.env.AI_MODEL?.trim() ||
-        "gemini-2.5-flash";
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.35,
-              responseMimeType: "application/json",
-            },
-          }),
-        }
-      );
-      clearTimeout(timeout);
+      const explicitModel = override?.model?.trim() || process.env.AI_MODEL?.trim();
+      const candidateModels = explicitModel
+        ? [normalizeGeminiModel(explicitModel)]
+        : [
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-2.0-flash",
+          ];
 
-      if (res.ok) {
-        const data = await res.json();
-        const text =
-          data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-        const parsed = AiResponseSchema.safeParse(
-          JSON.parse(extractJsonText(text))
-        );
-        if (parsed.success) {
-          return {
-            source: "gemini",
-            model,
-            summary: parsed.data.summary,
-            tasks: sanitizeDependencies(parsed.data.tasks),
-          };
+      for (const model of candidateModels) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": geminiKey,
+              },
+              signal: controller.signal,
+              body: JSON.stringify({
+                systemInstruction: {
+                  parts: [{ text: systemPrompt }],
+                },
+                contents: [
+                  {
+                    role: "user",
+                    parts: [{ text: userPrompt }],
+                  },
+                ],
+                generationConfig: {
+                  temperature: 0.35,
+                  responseMimeType: "application/json",
+                },
+              }),
+            }
+          );
+
+          if (!res.ok) {
+            errorDetail = await readApiErrorDetail(res);
+            // Only try alternate default models when the model itself is not found/retired
+            if (res.status === 404 && !explicitModel) {
+              continue;
+            }
+            break;
+          }
+
+          const data = await res.json();
+          const text = extractGeminiResponseText(data);
+          if (!text) {
+            errorDetail = "پاسخ خالی از Gemini دریافت شد.";
+            break;
+          }
+
+          const parsed = AiResponseSchema.safeParse(
+            JSON.parse(extractJsonText(text))
+          );
+          if (parsed.success) {
+            return {
+              source: "gemini",
+              model,
+              summary: parsed.data.summary,
+              tasks: sanitizeDependencies(parsed.data.tasks),
+            };
+          }
+          errorDetail = "ساختار JSON خروجی مدل با قالب مورد انتظار همخوانی نداشت.";
+          break;
+        } finally {
+          clearTimeout(timeout);
         }
       }
     } else if (openAiBase && openAiKey) {
@@ -334,46 +435,66 @@ ${input.goal}`;
         process.env.AI_MODEL?.trim() ||
         "llama-3.3-70b-versatile";
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      const endpoint = `${openAiBase.replace(/\/$/, "")}/chat/completions`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openAiKey}`,
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.35,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-        }),
-      });
-      clearTimeout(timeout);
-
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.choices?.[0]?.message?.content ?? "";
-        const parsed = AiResponseSchema.safeParse(
-          JSON.parse(extractJsonText(text))
-        );
-        if (parsed.success) {
-          return {
-            source: "openai_compatible",
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        const endpoint = `${openAiBase.replace(/\/$/, "")}/chat/completions`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${openAiKey}`,
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
             model,
-            summary: parsed.data.summary,
-            tasks: sanitizeDependencies(parsed.data.tasks),
-          };
+            temperature: 0.35,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt },
+            ],
+          }),
+        });
+
+        if (!res.ok) {
+          errorDetail = await readApiErrorDetail(res);
+        } else {
+          const data = await res.json();
+          const text = data?.choices?.[0]?.message?.content ?? "";
+          const parsed = AiResponseSchema.safeParse(
+            JSON.parse(extractJsonText(text))
+          );
+          if (parsed.success) {
+            return {
+              source: "openai_compatible",
+              model,
+              summary: parsed.data.summary,
+              tasks: sanitizeDependencies(parsed.data.tasks),
+            };
+          }
+          errorDetail = "ساختار JSON خروجی مدل با قالب مورد انتظار همخوانی نداشت.";
         }
+      } finally {
+        clearTimeout(timeout);
       }
+    } else if (provider === "gemini") {
+      errorDetail = "کلید GEMINI_API_KEY ثبت نشده است.";
+    } else {
+      errorDetail = "کلید API یا Base URL سرویس سازگار با OpenAI ثبت نشده است.";
     }
-  } catch {
-    // Fall back deterministically so UI never fails with 500
+  } catch (err) {
+    if (err instanceof Error) {
+      errorDetail =
+        err.name === "AbortError"
+          ? "زمان پاسخ‌گویی API تمام شد (Timeout 30s)."
+          : err.message;
+    } else {
+      errorDetail = "خطای ناشناخته در ارتباط با API.";
+    }
   }
 
-  return buildFallbackBreakdown(input);
+  return {
+    ...buildFallbackBreakdown(input),
+    errorDetail,
+  };
 }

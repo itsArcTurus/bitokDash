@@ -115,10 +115,19 @@ export default function SettingsPage() {
     setAiTesting(true);
     setAiTestMsg(null);
     try {
-      const res = await fetch("/api/settings/ai/test", { method: "POST" });
+      const res = await fetch("/api/settings/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: aiProvider,
+          apiKey: aiApiKey.trim() || undefined,
+          baseUrl: aiBaseUrl.trim(),
+          model: aiModel.trim(),
+        }),
+      });
       const d = await res.json();
       setAiTestMsg(d.message || "بررسی انجام شد.");
-      showToast(d.message || "تست انجام شد.", d.ok ? "success" : "info");
+      showToast(d.message || "تست انجام شد.", d.ok ? "success" : "error");
     } finally {
       setAiTesting(false);
     }

@@ -163,8 +163,85 @@ describe("AI Goal-to-Tasks Decomposer", () => {
 
     expect(result.source).toBe("gemini");
     expect(fetchSpy).toHaveBeenCalledWith(
-      expect.stringContaining("key=secretary-secret-key"),
-      expect.anything()
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-goog-api-key": "secretary-secret-key",
+        }),
+      })
     );
+  });
+
+  it("ignores Gemini thought parts and parses the final JSON part", async () => {
+    delete process.env.GEMINI_API_KEY;
+    const mockPayload = {
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "Let me plan the Persian tasks first..." },
+              {
+                text: JSON.stringify({
+                  summary: "برنامه اجرایی با مدل دارای thinking",
+                  tasks: [
+                    {
+                      tempId: "t1",
+                      title: "آماده‌سازی زیرساخت جلسه",
+                      description: "رزرو سالن و تجهیزات",
+                      priority: "high",
+                      relativeDaysFromNow: 2,
+                      dependsOnTempId: null,
+                      subtasks: ["هماهنگی سالن"],
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify(mockPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const result = await decomposeGoalToTasks({
+      goal: "برگزاری نشست فنی",
+      bitName: "BitTalk",
+      configOverride: { provider: "gemini", apiKey: "test-key" },
+    });
+
+    expect(result.source).toBe("gemini");
+    expect(result.tasks).toHaveLength(1);
+    expect(result.tasks[0].title).toBe("آماده‌سازی زیرساخت جلسه");
+  });
+
+  it("reports HTTP error details when Gemini rejects the API key", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            message: "API key not valid. Please pass a valid API key.",
+            status: "INVALID_ARGUMENT",
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await decomposeGoalToTasks({
+      goal: "برگزاری کارگاه گیت",
+      bitName: "BitRoad",
+      configOverride: { provider: "gemini", apiKey: "bad-key" },
+    });
+
+    expect(result.source).toBe("fallback");
+    expect(result.errorDetail).toContain("HTTP 400");
+    expect(result.errorDetail).toContain("API key not valid");
   });
 });

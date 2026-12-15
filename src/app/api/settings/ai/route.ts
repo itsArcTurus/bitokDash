@@ -63,10 +63,14 @@ export async function PUT(req: Request) {
     .where(eq(aiSettings.associationId, ctx.association.id));
 
   const now = new Date().toISOString();
+  const cleanedIncomingKey = parsed.data.apiKey
+    ?.trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
   const nextKey = parsed.data.clearKey
     ? ""
-    : parsed.data.apiKey
-      ? parsed.data.apiKey
+    : cleanedIncomingKey
+      ? cleanedIncomingKey
       : existing?.apiKey ?? "";
 
   if (existing) {
