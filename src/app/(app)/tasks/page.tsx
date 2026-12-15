@@ -87,6 +87,12 @@ function TasksWorkspaceInner() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const onDataChanged = () => loadData();
+    window.addEventListener("bitok:data-changed", onDataChanged);
+    return () => window.removeEventListener("bitok:data-changed", onDataChanged);
+  }, [loadData]);
+
   const filteredTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((t) => {

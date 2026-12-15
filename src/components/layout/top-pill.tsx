@@ -5,11 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Cloud,
+  KeyRound,
   LogOut,
   Moon,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sun,
   UserCog,
 } from "lucide-react";
@@ -108,14 +109,35 @@ export function TopPill() {
 
           <span className="h-4 w-px bg-[var(--border-hairline)] hidden sm:block" />
 
-          <div
-            title="وضعیت اتصال و همگام‌سازی سرور"
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <Cloud className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>همگام</span>
-          </div>
+          {me && (
+            <Link
+              href={me.permissions.isSecretary ? "/settings#ai-settings" : "/settings"}
+              title={
+                me.aiStatus.connected
+                  ? `کلید API هوش مصنوعی متصل است (${me.aiStatus.provider === "gemini" ? "Gemini" : "OpenAI"})`
+                  : "کلید API هوش مصنوعی متصل نیست — برای تنظیم کلیک کنید"
+              }
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                me.aiStatus.connected
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
+                  : "bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  me.aiStatus.connected
+                    ? "bg-emerald-500 animate-pulse"
+                    : "bg-rose-500"
+                }`}
+              />
+              {me.aiStatus.connected ? (
+                <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+              ) : (
+                <KeyRound className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+              <span>{me.aiStatus.connected ? "AI متصل" : "AI غیرمتصل"}</span>
+            </Link>
+          )}
 
           {me && me.terms.length > 0 && (
             <>

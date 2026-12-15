@@ -1,16 +1,23 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
+  ArrowRight,
+  Building2,
+  Check,
+  CheckCircle2,
   CheckSquare,
   FileBarChart2,
   KeyRound,
   LayoutDashboard,
   Layers,
+  Link2,
+  MessageSquare,
   Moon,
+  PlusCircle,
   Search,
   Settings,
   Sparkles,
@@ -18,17 +25,22 @@ import {
   Tag,
   Trash2,
   UserCheck,
+  Users,
   Wand2,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { useTheme } from "@/components/providers/theme-provider";
+import { useToast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
 import { TASK_STATUS_META } from "@/lib/constants";
 
 interface QuickTask {
   id: string;
   title: string;
+  bitId: string;
   bitName: string;
   status: keyof typeof TASK_STATUS_META;
+  assigneeId: string | null;
 }
 
 interface PaletteItem {
@@ -37,7 +49,29 @@ interface PaletteItem {
   label: string;
   hint?: string;
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  run: () => void;
+  run: () => void | Promise<void>;
+  quickAction?: {
+    label: string;
+    run: () => void | Promise<void>;
+  };
+}
+
+function parseQuickTaskCommand(raw: string): string | null {
+  const trimmed = raw.trim();
+  const prefixes = [
+    /^\/task\s+(.+)$/i,
+    /^\/new\s+(.+)$/i,
+    /^\+\s*(.+)$/,
+    /^تسک\s+جدید\s*[:：]?\s+(.+)$/,
+    /^ساخت\s+تسک\s*[:：]?\s+(.+)$/,
+  ];
+  for (const re of prefixes) {
+    const match = trimmed.match(re);
+    if (match?.[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+  return null;
 }
 
 export function CommandPalette({
@@ -50,31 +84,206 @@ export function CommandPalette({
   onOpenAiStudio?: () => void;
 }) {
   const router = useRouter();
-  const { me } = useApp();
+  const { me, selectedTermId, switchAssociation } = useApp();
   const { theme, toggleTheme } = useTheme();
+  const { showToast } = useToast();
+
   const [query, setQuery] = useState("");
   const [tasks, setTasks] = useState<QuickTask[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Inline Quick Task Creation mode inside Command Palette
+  const [mode, setMode] = useState<"command" | "quick-task">("command");
+  const [newTitle, setNewTitle] = useState("");
+  const [newBitId, setNewBitId] = useState("");
+  const [newPriority, setNewPriority] = useState<"low" | "normal" | "high">("normal");
+  const [newAssigneeId, setNewAssigneeId] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
+
+  const creatableBits = useMemo(() => {
+    if (!me) return [];
+    if (me.permissions.isSecretary) return me.bits;
+    const coordSet = new Set(me.permissions.coordinatedBitIds);
+    return me.bits.filter((b) => coordSet.has(b.id));
+  }, [me]);
+
+  const canCreate = creatableBits.length > 0;
 
   useEffect(() => {
     if (!open) return;
     setQuery("");
     setActiveIdx(0);
+    setMode("command");
+    setNewTitle("");
+    setNewPriority("normal");
+    setNewAssigneeId("");
+    setNewBitId(creatableBits[0]?.id ?? "");
+
     fetch("/api/tasks", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { tasks: [] }))
       .then((d) => setTasks(d.tasks ?? []))
       .catch(() => {});
-  }, [open]);
+  }, [open, creatableBits]);
+
+  const notifyDataChanged = useCallback(() => {
+    window.dispatchEvent(new Event("bitok:data-changed"));
+    router.refresh();
+  }, [router]);
+
+  const createQuickTask = useCallback(
+    async (opts: {
+      title: string;
+      bitId?: string;
+      priority?: "low" | "normal" | "high";
+      assigneeId?: string | null;
+    }) => {
+      const bitId = opts.bitId || creatableBits[0]?.id;
+      const title = opts.title.trim();
+      if (!title || title.length < 2) {
+        showToast("عنوان تسک باید حداقل ۲ کاراکتر باشد.", "error");
+        return;
+      }
+      if (!bitId) {
+        showToast("شما مجوز ساخت تسک در هیچ بیتی ندارید.", "error");
+        return;
+      }
+
+      setCreatingTask(true);
+      try {
+        const res = await fetch("/api/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            bitId,
+            termId: selectedTermId ?? undefined,
+            priority: opts.priority ?? "normal",
+            assigneeId: opts.assigneeId || null,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          showToast(d.error || "ساخت تسک ناموفق بود.", "error");
+          return;
+        }
+        const bitName =
+          creatableBits.find((b) => b.id === bitId)?.name ?? "بیت";
+        showToast(`تسک «${title}» در ${bitName} ساخته شد.`, "success");
+        notifyDataChanged();
+        onClose();
+      } finally {
+        setCreatingTask(false);
+      }
+    },
+    [creatableBits, selectedTermId, showToast, notifyDataChanged, onClose]
+  );
+
+  const completeTaskNow = useCallback(
+    async (task: QuickTask) => {
+      setBusyId(task.id);
+      try {
+        const res = await fetch(`/api/tasks/${task.id}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "completed" }),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          showToast(d.error || "تکمیل تسک ناموفق بود.", "error");
+          return;
+        }
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === task.id ? { ...t, status: "completed" } : t
+          )
+        );
+        showToast(`تسک «${task.title}» تکمیل شد.`, "success");
+        notifyDataChanged();
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [showToast, notifyDataChanged]
+  );
+
+  const createQuickInviteLink = useCallback(async () => {
+    setBusyId("quick-invite");
+    try {
+      const res = await fetch("/api/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: "دعوت سریع از خط فرمان",
+          bitId: null,
+          bitRole: null,
+          maxUses: 10,
+          expiresInDays: 30,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.token) {
+        showToast(d.error || "ساخت لینک دعوت ناموفق بود.", "error");
+        return;
+      }
+      const url = `${window.location.origin}/invite/${d.token}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast("لینک دعوت ساخته شد و در حافظه کپی شد.", "success");
+      } catch {
+        showToast("لینک دعوت ساخته شد (در صفحه تنظیمات قابل کپی است).", "success");
+      }
+      onClose();
+    } finally {
+      setBusyId(null);
+    }
+  }, [showToast, onClose]);
+
+  const openQuickTaskForm = useCallback(
+    (prefillTitle = "") => {
+      setNewTitle(prefillTitle);
+      setNewBitId((prev) => prev || creatableBits[0]?.id || "");
+      setMode("quick-task");
+    },
+    [creatableBits]
+  );
 
   const items = useMemo<PaletteItem[]>(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
+    const qLower = q.toLowerCase();
     const list: PaletteItem[] = [];
 
-    const canCreate =
-      Boolean(me?.permissions.isSecretary) ||
-      (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
+    const parsedTaskTitle = canCreate ? parseQuickTaskCommand(q) : null;
 
-    // Dynamic Immediate Actions
+    // 1. Direct instant command: `/task ...` or `+ ...`
+    if (canCreate && parsedTaskTitle) {
+      const defaultBitName = creatableBits[0]?.name ?? "بیت پیش‌فرض";
+      list.push({
+        id: "cmd-instant-create-task",
+        group: "اجرای فوری",
+        label: `ساخت فوری تسک: «${parsedTaskTitle}»`,
+        hint: `در ${defaultBitName} · Enter`,
+        icon: PlusCircle,
+        run: () => createQuickTask({ title: parsedTaskTitle }),
+        quickAction: {
+          label: "تنظیم جزئیات",
+          run: () => openQuickTaskForm(parsedTaskTitle),
+        },
+      });
+    }
+
+    // 2. Core operational actions
+    if (canCreate) {
+      list.push({
+        id: "act-quick-task",
+        group: "عملیات سریع",
+        label: "ساخت تسک سریع (در خط فرمان)",
+        hint: "یا تایپ + عنوان تسک",
+        icon: PlusCircle,
+        run: () => openQuickTaskForm(parsedTaskTitle ?? ""),
+      });
+    }
+
     if (canCreate && onOpenAiStudio) {
       list.push({
         id: "act-ai-studio",
@@ -86,6 +295,17 @@ export function CommandPalette({
           onClose();
           onOpenAiStudio();
         },
+      });
+    }
+
+    if (me?.permissions.canManageInvites) {
+      list.push({
+        id: "act-quick-invite",
+        group: "عملیات سریع",
+        label: "ساخت و کپی لینک دعوت فوری",
+        hint: "کپی در حافظه",
+        icon: Link2,
+        run: createQuickInviteLink,
       });
     }
 
@@ -104,7 +324,8 @@ export function CommandPalette({
     list.push({
       id: "act-theme",
       group: "عملیات سریع",
-      label: theme === "dark" ? "تغییر تم به حالت روشن" : "تغییر تم به حالت تاریک",
+      label:
+        theme === "dark" ? "تغییر تم به حالت روشن" : "تغییر تم به حالت تاریک",
       hint: "ظاهر",
       icon: theme === "dark" ? Sun : Moon,
       run: () => {
@@ -117,7 +338,7 @@ export function CommandPalette({
       list.push({
         id: "act-ai-key",
         group: "عملیات سریع",
-        label: "تنظیم کلید API هوش مصنوعی (دبیر)",
+        label: "تنظیم کلید API هوش مصنوعی",
         hint: "تنظیمات",
         icon: KeyRound,
         run: () => {
@@ -125,34 +346,108 @@ export function CommandPalette({
           router.push("/settings#ai-settings");
         },
       });
+      list.push({
+        id: "act-assoc-info",
+        group: "عملیات سریع",
+        label: "ویرایش اطلاعات انجمن",
+        hint: "تنظیمات",
+        icon: Building2,
+        run: () => {
+          onClose();
+          router.push("/settings#association-info");
+        },
+      });
     }
 
-    // Matching Tasks
+    // 3. Switch association if user has multiple
+    if (me && me.associations.length > 1) {
+      me.associations
+        .filter((a) => a.id !== me.association.id)
+        .forEach((a) => {
+          list.push({
+            id: `switch-assoc-${a.id}`,
+            group: "تغییر انجمن",
+            label: `ورود به فضای ${a.name}`,
+            hint: a.role === "secretary" ? "دبیر" : "عضو",
+            icon: Building2,
+            run: async () => {
+              await switchAssociation(a.id);
+              onClose();
+            },
+          });
+        });
+    }
+
+    // 4. Matching Tasks with one-click Complete action!
     tasks
       .filter(
         (t) =>
-          !q ||
-          t.title.toLowerCase().includes(q) ||
-          t.bitName.toLowerCase().includes(q)
+          !qLower ||
+          t.title.toLowerCase().includes(qLower) ||
+          t.bitName.toLowerCase().includes(qLower)
       )
-      .slice(0, q ? 8 : 4)
+      .slice(0, qLower ? 8 : 4)
       .forEach((t) => {
+        const canQuickComplete =
+          t.status !== "completed" &&
+          t.status !== "cancelled" &&
+          (Boolean(me?.permissions.isSecretary) ||
+            (me?.permissions.coordinatedBitIds.includes(t.bitId) ?? false) ||
+            t.assigneeId === me?.user.id);
+
         list.push({
           id: `task-${t.id}`,
           group: "تسک‌ها",
           label: t.title,
           hint: `${t.bitName} · ${TASK_STATUS_META[t.status].shortLabel}`,
-          icon: t.status === "blocked" ? AlertTriangle : CheckSquare,
+          icon:
+            t.status === "blocked"
+              ? AlertTriangle
+              : t.status === "completed"
+                ? CheckCircle2
+                : CheckSquare,
           run: () => {
             onClose();
             router.push(`/tasks?focus=${t.id}`);
           },
+          quickAction: canQuickComplete
+            ? {
+                label: "تکمیل",
+                run: () => completeTaskNow(t),
+              }
+            : undefined,
         });
       });
 
-    // Matching Bits
+    // 5. Direct Message a Member
+    (me?.members ?? [])
+      .filter(
+        (m) =>
+          m.id !== me?.user.id &&
+          (!qLower ||
+            m.fullName.toLowerCase().includes(qLower) ||
+            m.username.toLowerCase().includes(qLower))
+      )
+      .slice(0, qLower ? 5 : 2)
+      .forEach((m) => {
+        list.push({
+          id: `msg-member-${m.id}`,
+          group: "پیام‌رسان",
+          label: `ارسال پیام به ${m.fullName}`,
+          hint: `@${m.username}`,
+          icon: MessageSquare,
+          run: () => {
+            onClose();
+            window.dispatchEvent(
+              new CustomEvent("bitok:open-chat", { detail: { peerId: m.id } })
+            );
+          },
+        });
+      });
+
+    // 6. Matching Bits
     (me?.bits ?? [])
-      .filter((b) => !q || b.name.toLowerCase().includes(q))
+      .filter((b) => !qLower || b.name.toLowerCase().includes(qLower))
       .slice(0, 5)
       .forEach((b) => {
         list.push({
@@ -168,14 +463,28 @@ export function CommandPalette({
         });
       });
 
-    // Pages
+    // 7. Pages
     const pages = [
-      { href: "/", label: "داشبورد دریل‌داون", icon: LayoutDashboard },
-      { href: "/tasks", label: "فضای کار تسک‌ها (کانبان / جدول / تقویم)", icon: CheckSquare },
+      { href: "/", label: "داشبورد مدیریتی", icon: LayoutDashboard },
+      {
+        href: "/tasks",
+        label: "فضای کار تسک‌ها (کانبان / جدول / تقویم)",
+        icon: CheckSquare,
+      },
+      { href: "/members", label: "لیست اعضای انجمن", icon: Users },
+      { href: "/bits", label: "بیت‌ها و تیم‌های تخصصی", icon: Layers },
       { href: "/tags", label: "رویدادها و تگ‌ها", icon: Tag },
-      { href: "/reports", label: "گزارش شورا و تاریخچه تغییرات", icon: FileBarChart2 },
+      {
+        href: "/reports",
+        label: "گزارش شورا و تاریخچه تغییرات",
+        icon: FileBarChart2,
+      },
       { href: "/trash", label: "حذف‌شده‌ها و بازیابی", icon: Trash2 },
-      { href: "/settings", label: "تنظیمات، دوره‌ها و دعوت‌نامه", icon: Settings },
+      {
+        href: "/settings",
+        label: "تنظیمات، اطلاعات انجمن و کلید AI",
+        icon: Settings,
+      },
     ];
     pages.forEach((p) => {
       list.push({
@@ -190,13 +499,57 @@ export function CommandPalette({
       });
     });
 
-    if (!q) return list.slice(0, 10);
-    return list.filter(
+    if (!qLower) return list.slice(0, 12);
+
+    if (parsedTaskTitle) {
+      return list.filter(
+        (item) =>
+          item.id === "cmd-instant-create-task" ||
+          item.id === "act-quick-task"
+      );
+    }
+
+    const filtered = list.filter(
       (item) =>
-        item.label.toLowerCase().includes(q) ||
-        (item.hint ?? "").toLowerCase().includes(q)
+        item.label.toLowerCase().includes(qLower) ||
+        (item.hint ?? "").toLowerCase().includes(qLower) ||
+        item.group.toLowerCase().includes(qLower)
     );
-  }, [query, tasks, me, theme, onClose, onOpenAiStudio, router, toggleTheme]);
+
+    // Always allow creating a task directly from any typed query!
+    if (canCreate && q.length >= 2) {
+      filtered.push({
+        id: "cmd-create-from-query",
+        group: "ساخت سریع",
+        label: `ساخت تسک جدید با عنوان «${q}»`,
+        hint: creatableBits[0]?.name ?? "",
+        icon: PlusCircle,
+        run: () => createQuickTask({ title: q }),
+        quickAction: {
+          label: "تنظیم جزئیات",
+          run: () => openQuickTaskForm(q),
+        },
+      });
+    }
+
+    return filtered;
+  }, [
+    query,
+    tasks,
+    me,
+    theme,
+    canCreate,
+    creatableBits,
+    onClose,
+    onOpenAiStudio,
+    router,
+    toggleTheme,
+    switchAssociation,
+    createQuickTask,
+    openQuickTaskForm,
+    completeTaskNow,
+    createQuickInviteLink,
+  ]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -232,73 +585,212 @@ export function CommandPalette({
             className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
           />
 
-          {/* Bottom-Anchored Dynamic Command Bar popping upward above the dock */}
+          {/* Bottom-Anchored Operational Command Bar */}
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="فرمان سریع و جستجو"
+            aria-label="خط فرمان و عملیات سریع"
             initial={{ opacity: 0, y: 18, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 450, damping: 32 }}
-            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-10 w-[min(94vw,640px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-10 w-[min(94vw,660px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
           >
-            <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
-              {items.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[var(--ink-muted)]">
-                  نتیجه‌ای برای «{query}» پیدا نشد.
+            {mode === "quick-task" ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  createQuickTask({
+                    title: newTitle,
+                    bitId: newBitId,
+                    priority: newPriority,
+                    assigneeId: newAssigneeId || null,
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setMode("command");
+                  }
+                }}
+                className="p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--ink-primary)]">
+                    <PlusCircle className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                    <span>ساخت تسک سریع از خط فرمان</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMode("command")}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>بازگشت به فرمان‌ها</span>
+                  </button>
                 </div>
-              ) : (
-                items.map((item, idx) => {
-                  const selected = idx === activeIdx;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onMouseEnter={() => setActiveIdx(idx)}
-                      onClick={item.run}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-right text-xs transition-colors cursor-pointer ${
-                        selected
-                          ? "bg-[var(--accent-soft)] text-[var(--ink-primary)]"
-                          : "text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <item.icon
-                          className={`h-4 w-4 shrink-0 ${
-                            selected ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
-                          }`}
-                          strokeWidth={1.75}
-                        />
-                        <span className="font-medium truncate">{item.label}</span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 text-[11px] text-[var(--ink-muted)]">
-                        {item.hint && <span>{item.hint}</span>}
-                        <span className="rounded bg-[var(--bg-recessed)] px-1.5 py-0.5 text-[10px]">
-                          {item.group}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
 
-            <div className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-recessed)]/60 px-4 py-3">
-              <Sparkles className="h-4 w-4 text-[var(--accent)] shrink-0" strokeWidth={1.75} />
-              <Search className="h-4 w-4 text-[var(--ink-muted)] shrink-0" strokeWidth={1.75} />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="جستجوی تسک، بیت، دستور سریع یا ابزار AI..."
-                className="flex-1 bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)] outline-none"
-              />
-              <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                ↑↓ Enter
-              </kbd>
-            </div>
+                <div>
+                  <input
+                    autoFocus
+                    required
+                    minLength={2}
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    placeholder="عنوان تسک جدید را بنویسید و Enter بزنید..."
+                    className="h-10 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)] outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    aria-label="انتخاب بیت"
+                    value={newBitId}
+                    onChange={(e) => setNewBitId(e.target.value)}
+                    className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                  >
+                    {creatableBits.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        بیت: {b.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="اولویت"
+                    value={newPriority}
+                    onChange={(e) =>
+                      setNewPriority(e.target.value as "low" | "normal" | "high")
+                    }
+                    className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                  >
+                    <option value="normal">اولویت: عادی</option>
+                    <option value="high">اولویت: فوری</option>
+                    <option value="low">اولویت: کم</option>
+                  </select>
+
+                  <select
+                    aria-label="مسئول تسک"
+                    value={newAssigneeId}
+                    onChange={(e) => setNewAssigneeId(e.target.value)}
+                    className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                  >
+                    <option value="">مسئول: بدون مسئول</option>
+                    {(me?.members ?? []).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-[11px] text-[var(--ink-muted)]">
+                    نکته: در خط فرمان با تایپ{" "}
+                    <code dir="ltr" className="font-mono text-[var(--ink-primary)]">
+                      + عنوان تسک
+                    </code>{" "}
+                    هم می‌توانید مستقیم تسک بسازید.
+                  </span>
+                  <Button type="submit" size="sm" loading={creatingTask}>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>ایجاد تسک</span>
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
+                  {items.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-[var(--ink-muted)]">
+                      نتیجه‌ای برای «{query}» پیدا نشد.
+                    </div>
+                  ) : (
+                    items.map((item, idx) => {
+                      const selected = idx === activeIdx;
+                      return (
+                        <div
+                          key={item.id}
+                          onMouseEnter={() => setActiveIdx(idx)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-right text-xs transition-colors ${
+                            selected
+                              ? "bg-[var(--accent-soft)] text-[var(--ink-primary)]"
+                              : "text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={creatingTask || busyId === item.id}
+                            onClick={() => item.run()}
+                            className="flex flex-1 items-center gap-2.5 min-w-0 text-right cursor-pointer"
+                          >
+                            <item.icon
+                              className={`h-4 w-4 shrink-0 ${
+                                selected
+                                  ? "text-[var(--accent)]"
+                                  : "text-[var(--ink-muted)]"
+                              }`}
+                              strokeWidth={1.75}
+                            />
+                            <span className="font-medium truncate">
+                              {item.label}
+                            </span>
+                          </button>
+
+                          <div className="flex items-center gap-1.5 shrink-0 text-[11px] text-[var(--ink-muted)]">
+                            {item.quickAction && (
+                              <button
+                                type="button"
+                                disabled={busyId === item.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  item.quickAction?.run();
+                                }}
+                                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+                              >
+                                {item.quickAction.label}
+                              </button>
+                            )}
+                            {item.hint && (
+                              <span className="hidden sm:inline">{item.hint}</span>
+                            )}
+                            <span className="rounded bg-[var(--bg-recessed)] px-1.5 py-0.5 text-[10px]">
+                              {item.group}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-recessed)]/60 px-4 py-3">
+                  <Sparkles
+                    className="h-4 w-4 text-[var(--accent)] shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <Search
+                    className="h-4 w-4 text-[var(--ink-muted)] shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    autoFocus
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={
+                      canCreate
+                        ? "فرمان، جستجو یا تایپ «+ عنوان تسک» برای ساخت فوری..."
+                        : "جستجوی تسک، اعضا (برای پیام)، بیت یا عملیات سریع..."
+                    }
+                    className="flex-1 bg-transparent text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-subtle)] outline-none"
+                  />
+                  <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
+                    ↑↓ Enter
+                  </kbd>
+                </div>
+              </>
+            )}
           </motion.div>
         </div>
       )}

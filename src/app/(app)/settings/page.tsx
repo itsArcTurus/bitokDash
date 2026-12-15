@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, CalendarClock, Copy, KeyRound, Link2, Plus, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { Building2, CalendarClock, Copy, Info, KeyRound, Link2, Plus, Sparkles, Users } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,11 @@ export default function SettingsPage() {
   // Password state
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+
+  // Current Association info editor state
+  const [editAssocName, setEditAssocName] = useState("");
+  const [editAssocDesc, setEditAssocDesc] = useState("");
+  const [savingAssocInfo, setSavingAssocInfo] = useState(false);
 
   // New Association state
   const [assocName, setAssocName] = useState("");
@@ -78,6 +84,38 @@ export default function SettingsPage() {
     loadAiSettings();
   }, [loadInvites, loadAiSettings]);
 
+  useEffect(() => {
+    if (me?.association) {
+      setEditAssocName(me.association.name);
+      setEditAssocDesc(me.association.description || "");
+    }
+  }, [me?.association]);
+
+  const saveAssociationInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!me?.association.id || !editAssocName.trim()) return;
+    setSavingAssocInfo(true);
+    try {
+      const res = await fetch(`/api/associations/${me.association.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: editAssocName.trim(),
+          description: editAssocDesc.trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        showToast(d.error || "ذخیره اطلاعات انجمن ناموفق بود.", "error");
+        return;
+      }
+      showToast("اطلاعات انجمن با موفقیت به‌روزرسانی شد.", "success");
+      await refreshMe();
+    } finally {
+      setSavingAssocInfo(false);
+    }
+  };
+
   const saveAiSettings = async (e: React.FormEvent, clearKey = false) => {
     e.preventDefault();
     setAiSaving(true);
@@ -105,7 +143,7 @@ export default function SettingsPage() {
         clearKey ? "کلید API پاک شد." : "تنظیمات هوش مصنوعی با موفقیت ذخیره شد.",
         "success"
       );
-      await loadAiSettings();
+      await Promise.all([loadAiSettings(), refreshMe()]);
     } finally {
       setAiSaving(false);
     }
@@ -239,6 +277,96 @@ export default function SettingsPage() {
           مدیریت حساب کاربری، ساخت فضای انجمن مستقل جدید و حفظ سوابق در تغییر دوره‌ها
         </p>
       </div>
+
+      {/* Association Info (View for all, Editable by Secretary) */}
+      {me && (
+        <section
+          id="association-info"
+          className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Info className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+              <h2 className="text-sm font-bold">اطلاعات انجمن</h2>
+            </div>
+            <Link href="/members">
+              <Button size="sm" variant="outline">
+                <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>لیست اعضای انجمن ({toPersianDigits(me.members.length)})</span>
+              </Button>
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--bg-recessed)] p-3 text-center text-xs tabular-nums">
+            <div>
+              <div className="text-base font-bold text-[var(--ink-primary)]">
+                {toPersianDigits(me.members.length)}
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">عضو فعال</div>
+            </div>
+            <div>
+              <div className="text-base font-bold text-[var(--ink-primary)]">
+                {toPersianDigits(me.bits.length)}
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">بیت تخصصی</div>
+            </div>
+            <div>
+              <div className="text-base font-bold text-[var(--ink-primary)]">
+                {toPersianDigits(me.terms.length)}
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">دوره ثبت‌شده</div>
+            </div>
+          </div>
+
+          {me.permissions.isSecretary ? (
+            <form onSubmit={saveAssociationInfo} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">نام انجمن</label>
+                  <input
+                    required
+                    minLength={2}
+                    value={editAssocName}
+                    onChange={(e) => setEditAssocName(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">شناسه یکتا (Slug)</label>
+                  <input
+                    disabled
+                    dir="ltr"
+                    value={me.association.slug}
+                    className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-3 text-xs text-[var(--ink-muted)] font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">توضیحات انجمن</label>
+                <textarea
+                  rows={2}
+                  value={editAssocDesc}
+                  onChange={(e) => setEditAssocDesc(e.target.value)}
+                  placeholder="توضیح کوتاهی درباره مأموریت و فعالیت‌های انجمن..."
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs outline-none focus:border-[var(--accent)] resize-none"
+                />
+              </div>
+              <Button type="submit" loading={savingAssocInfo}>
+                ذخیره اطلاعات انجمن
+              </Button>
+            </form>
+          ) : (
+            <div className="space-y-1.5 text-xs">
+              <div className="font-bold text-[var(--ink-primary)] text-sm">
+                {me.association.name}
+              </div>
+              <p className="text-[var(--ink-muted)] leading-6">
+                {me.association.description || "توضیحی برای این انجمن ثبت نشده است."}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Secretary-only AI API Key Settings */}
       {me?.permissions.isSecretary && (

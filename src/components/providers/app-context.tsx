@@ -19,6 +19,7 @@ export interface AppMember {
   fullName: string;
   avatarColor: string;
   associationRole: "secretary" | "member";
+  joinedAt?: string;
   bitRoles: Array<{ bitId: string; role: "coordinator" | "member" | "mentor" }>;
 }
 
@@ -52,6 +53,12 @@ export interface AppMeContext {
   terms: AppTerm[];
   activeTerm: AppTerm | null;
   demoSwitcherEnabled: boolean;
+  aiStatus: {
+    connected: boolean;
+    provider: "gemini" | "openai";
+    source: "db" | "env" | "none";
+  };
+  unreadMessagesCount: number;
   permissions: {
     associationRole: "secretary" | "member";
     isSecretary: boolean;

@@ -202,7 +202,7 @@ export function PowerBiDrilldown({
                         labelStyle={{ color: "var(--ink-muted)" }}
                         formatter={(v) => [
                           toPersianDigits(Number(v)),
-                          "تعداد تسک (برای دریل‌داون کلیک کنید)",
+                          "تعداد تسک (برای جزئیات کلیک کنید)",
                         ]}
                       />
                       <Bar

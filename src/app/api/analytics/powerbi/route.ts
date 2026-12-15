@@ -227,10 +227,10 @@ export async function GET(req: Request) {
   const powerBi: PowerBiTree = {
     rootTitle:
       roleView === "coordinator"
-        ? `دریل‌داون وضعیت ${scopedBits.map((b) => b.name).join(" و ")}`
+        ? `نمودار ستونی ${scopedBits.map((b) => b.name).join(" و ")}`
         : roleView === "bit_member"
-          ? "دریل‌داون تسک‌های من بر اساس بیت"
-          : "دریل‌داون وضعیت بیت‌های انجمن",
+          ? "نمودار ستونی تسک‌های من بر اساس بیت"
+          : "نمودار ستونی بیت‌های انجمن",
     level0,
     level1ByKey,
     level2ByCompositeKey,

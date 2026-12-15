@@ -342,3 +342,35 @@ export const aiSettings = sqliteTable("ai_settings", {
   }),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const directMessages = sqliteTable(
+  "direct_messages",
+  {
+    id: text("id").primaryKey(),
+    associationId: text("association_id")
+      .notNull()
+      .references(() => associations.id, { onDelete: "cascade" }),
+    senderId: text("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("dm_assoc_pair_idx").on(
+      table.associationId,
+      table.senderId,
+      table.recipientId,
+      table.createdAt
+    ),
+    index("dm_recipient_read_idx").on(
+      table.associationId,
+      table.recipientId,
+      table.isRead
+    ),
+  ]
+);

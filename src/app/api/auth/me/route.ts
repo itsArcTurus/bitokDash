@@ -1,6 +1,13 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { associationMemberships, bitMemberships, bits, users } from "@/db/schema";
+import {
+  aiSettings,
+  associationMemberships,
+  bitMemberships,
+  bits,
+  directMessages,
+  users,
+} from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 
 export async function GET() {
@@ -19,10 +26,12 @@ export async function GET() {
       fullName: users.fullName,
       avatarColor: users.avatarColor,
       associationRole: associationMemberships.role,
+      joinedAt: associationMemberships.joinedAt,
     })
     .from(associationMemberships)
     .innerJoin(users, eq(users.id, associationMemberships.userId))
-    .where(eq(associationMemberships.associationId, ctx.association.id));
+    .where(eq(associationMemberships.associationId, ctx.association.id))
+    .orderBy(asc(associationMemberships.joinedAt));
 
   const allBitMemberships = await db
     .select({
@@ -34,6 +43,57 @@ export async function GET() {
     .innerJoin(bits, eq(bits.id, bitMemberships.bitId))
     .where(eq(bits.associationId, ctx.association.id));
 
+  // AI API key connection status
+  let aiConnected = false;
+  let aiProvider: "gemini" | "openai" =
+    process.env.AI_PROVIDER === "openai" ? "openai" : "gemini";
+  let aiSource: "db" | "env" | "none" = "none";
+
+  try {
+    const [aiRow] = await db
+      .select()
+      .from(aiSettings)
+      .where(eq(aiSettings.associationId, ctx.association.id));
+
+    if (aiRow?.apiKey?.trim()) {
+      aiConnected = true;
+      aiProvider = aiRow.provider;
+      aiSource = "db";
+    } else if (
+      process.env.GEMINI_API_KEY?.trim() ||
+      process.env.AI_API_KEY?.trim()
+    ) {
+      aiConnected = true;
+      aiSource = "env";
+    }
+  } catch {
+    if (
+      process.env.GEMINI_API_KEY?.trim() ||
+      process.env.AI_API_KEY?.trim()
+    ) {
+      aiConnected = true;
+      aiSource = "env";
+    }
+  }
+
+  // Unread direct messages count
+  let unreadMessagesCount = 0;
+  try {
+    const [unreadRow] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(directMessages)
+      .where(
+        and(
+          eq(directMessages.associationId, ctx.association.id),
+          eq(directMessages.recipientId, ctx.user.id),
+          eq(directMessages.isRead, false)
+        )
+      );
+    unreadMessagesCount = Number(unreadRow?.count ?? 0);
+  } catch {
+    unreadMessagesCount = 0;
+  }
+
   return jsonOk({
     user: ctx.user,
     association: ctx.association,
@@ -41,6 +101,12 @@ export async function GET() {
     terms: ctx.terms,
     activeTerm: ctx.activeTerm,
     demoSwitcherEnabled: process.env.ENABLE_DEMO_SWITCHER === "true",
+    aiStatus: {
+      connected: aiConnected,
+      provider: aiProvider,
+      source: aiSource,
+    },
+    unreadMessagesCount,
     permissions: {
       associationRole: ctx.permissions.associationRole,
       isSecretary: ctx.permissions.isSecretary,

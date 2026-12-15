@@ -98,6 +98,12 @@ export default function DashboardPage() {
     loadDashboard();
   }, [loadDashboard]);
 
+  useEffect(() => {
+    const onDataChanged = () => loadDashboard();
+    window.addEventListener("bitok:data-changed", onDataChanged);
+    return () => window.removeEventListener("bitok:data-changed", onDataChanged);
+  }, [loadDashboard]);
+
   // Reset invalid lens when switching demo roles
   useEffect(() => {
     if (data && lens === "workload" && !data.workload) {
@@ -142,12 +148,12 @@ export default function DashboardPage() {
         : "نبض زنده انجمن";
 
   const lenses: Array<{ id: CenterLens; label: string }> = [
-    { id: "drilldown", label: "دریل‌داون Power BI" },
-    { id: "velocity", label: "روند ۶ هفته" },
-    ...(data.workload ? [{ id: "workload" as const, label: "بار کاری" }] : []),
+    { id: "drilldown", label: "نمودار ستونی وضعیت" },
+    { id: "velocity", label: "نمودار روند ۶ هفته" },
+    ...(data.workload ? [{ id: "workload" as const, label: "نمودار بار کاری" }] : []),
     {
       id: "heatmap",
-      label: data.roleView === "bit_member" ? "هیت‌مپ من" : "هیت‌مپ انجمن",
+      label: data.roleView === "bit_member" ? "نقشه حرارتی من" : "نقشه حرارتی فعالیت",
     },
   ];
 
@@ -259,15 +265,15 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Column 2 (Center): True Power BI 2-Level In-Place Drill-Down */}
+        {/* Column 2 (Center): Interactive Status & Performance Charts */}
         <section className="lg:col-span-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
             <h2 className="text-sm font-bold text-[var(--ink-primary)]">
               {data.roleView === "bit_member"
-                ? "نمای تحلیلی و دریل‌داون مسیر من"
+                ? "نمودار وضعیت مسیر من"
                 : data.roleView === "coordinator"
-                  ? "تحلیل دریل‌داون بیت من"
-                  : "تحلیل دریل‌داون وضعیت و عملکرد"}
+                  ? "نمودار وضعیت بیت من"
+                  : "نمودارهای وضعیت و عملکرد"}
             </h2>
 
             <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg-recessed)] p-1">
