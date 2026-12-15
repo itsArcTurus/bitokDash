@@ -113,16 +113,9 @@ export async function PATCH(
   const parsed = PatchTaskSchema.safeParse(body);
   if (!parsed.success) return jsonErr("ورودی ویرایش معتبر نیست.", 400);
 
-  // Bit Members can claim an unassigned task in their own bit
-  const keys = Object.keys(parsed.data);
-  const isSelfClaimOnly =
-    keys.length === 1 &&
-    keys[0] === "assigneeId" &&
-    parsed.data.assigneeId === ctx.user.id &&
-    ctx.permissions.canClaimUnassignedTask(existing);
-
-  if (!isSelfClaimOnly && !ctx.permissions.canEditTask(existing, ctx.user.id)) {
-    return jsonErr("عدم دسترسی به ویرایش این تسک.", 403);
+  // طبق قوانین سامانه، واگذاری تسک‌های بدون مسئول و ویرایش فیلدهای تسک فقط در اختیار دبیر یا کوردینیتور بیت است
+  if (!ctx.permissions.canEditTask(existing, ctx.user.id)) {
+    return jsonErr("فقط دبیر انجمن یا کوردینیتور بیت مجاز به ویرایش یا واگذاری این تسک است.", 403);
   }
 
   const now = new Date().toISOString();

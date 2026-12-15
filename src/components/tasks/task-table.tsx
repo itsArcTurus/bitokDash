@@ -52,11 +52,6 @@ export function TaskTable({
                     (me.permissions.memberBitIds.includes(t.bitId) &&
                       t.assigneeId === me.user.id))
               );
-              const canClaim = Boolean(
-                me &&
-                  !t.assigneeId &&
-                  (canEditBit || me.permissions.memberBitIds.includes(t.bitId))
-              );
 
               return (
                 <tr
@@ -163,14 +158,6 @@ export function TaskTable({
                           </option>
                         ))}
                       </select>
-                    ) : canClaim ? (
-                      <button
-                        type="button"
-                        onClick={() => onInlineAssign(t.id, me!.user.id)}
-                        className="rounded-lg border border-dashed border-[var(--accent)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] cursor-pointer"
-                      >
-                        برعهده گرفتن
-                      </button>
                     ) : (
                       <span className="text-[var(--ink-muted)]">
                         {t.assigneeName ?? "بدون مسئول"}

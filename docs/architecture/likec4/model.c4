@@ -1,14 +1,22 @@
 model {
   secretary = actor 'Association Secretary' {
-    description 'Manages association, terms, bits, invites, AI settings, and council reports'
+    description 'Executive manager: manages association, terms, bits, invites, AI settings, all tasks, and council reports'
   }
 
   coordinator = actor 'Bit Coordinator' {
-    description 'Leads a specific Bit, manages tasks, resolves pause requests, schedules meetings'
+    description 'Leads a specific Bit: manages bit members, assigns tasks, resolves pause requests, schedules meetings, views bit workload'
   }
 
-  member = actor 'Association Member / Mentor' {
-    description 'Executes assigned tasks, claims unassigned tasks, comments, and collaborates'
+  bitMember = actor 'Bit Member' {
+    description 'Executes assigned tasks, marks completion, requests pause/cancel, and comments on bit tasks'
+  }
+
+  mentor = actor 'Mentor' {
+    description 'Domain advisor & observer: monitors progress and leaves technical feedback without task execution'
+  }
+
+  associationMember = actor 'Association Member (Base Role)' {
+    description 'Default read-only role for all invited users: views association overview, bits, tasks, and schedules'
   }
 
   llmProvider = external 'AI LLM Provider' {
@@ -105,7 +113,7 @@ model {
 
       permissionsLib = library 'RBAC Permissions Engine' {
         technology 'src/lib/permissions.ts'
-        description 'Two-level RBAC (Association + Bit roles) and term writability guards'
+        description 'Cumulative two-level RBAC (Association + Bit roles) and term writability guards'
       }
 
       taskRulesLib = library 'Task Rules Engine' {
@@ -166,9 +174,11 @@ model {
   }
 
   // Actor relationships
-  secretary -> bitok.frontend 'Manages association, terms, bits, reports'
-  coordinator -> bitok.frontend 'Manages bit tasks, pause approvals, meetings'
-  member -> bitok.frontend 'Executes tasks, comments, chats'
+  secretary -> bitok.frontend 'Manages association, terms, bits, all tasks, reports'
+  coordinator -> bitok.frontend 'Manages bit tasks, assigns unassigned tasks, pause approvals, meetings'
+  bitMember -> bitok.frontend 'Executes assigned tasks, completes or requests pause, comments'
+  mentor -> bitok.frontend 'Monitors progress and comments on bit tasks'
+  associationMember -> bitok.frontend 'Views association overview, bits, tasks, and schedules (Read-Only)'
 
   // Frontend internal dependencies
   bitok.frontend.layoutShell -[calls]-> bitok.frontend.appContext 'Reads user, association, permissions'

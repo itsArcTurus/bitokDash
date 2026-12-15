@@ -156,13 +156,6 @@ export function TaskDetailDrawer({
           task.assigneeId === me.user.id))
   );
 
-  const canClaim = Boolean(
-    task &&
-      me &&
-      task.assigneeId === null &&
-      (canManageTask || me.permissions.memberBitIds.includes(task.bitId))
-  );
-
   const canComment = Boolean(
     task &&
       me &&
@@ -493,14 +486,6 @@ export function TaskDetailDrawer({
                       </option>
                     ))}
                   </select>
-                ) : canClaim ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => updateFields({ assigneeId: me?.user.id })}
-                  >
-                    برعهده گرفتن این تسک
-                  </Button>
                 ) : (
                   <div className="h-9 flex items-center text-xs font-medium">
                     {task.assigneeName ?? "بدون مسئول"}

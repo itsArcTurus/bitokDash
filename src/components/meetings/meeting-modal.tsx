@@ -54,7 +54,6 @@ export function MeetingModal({
   const [tags, setTags] = useState<TagOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Reset form defaults when modal opens
   useEffect(() => {
     if (!open) return;
     setTitle("");
@@ -78,7 +77,6 @@ export function MeetingModal({
     }
   }, [open, isSecretary, managedBits]);
 
-  // Fetch association tags/events
   useEffect(() => {
     if (!open || !selectedTermId) return;
     let active = true;
@@ -203,7 +201,7 @@ export function MeetingModal({
 
         {/* Date & Time */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
               تاریخ جلسه
             </label>
@@ -211,9 +209,10 @@ export function MeetingModal({
               value={dateIso}
               onChange={setDateIso}
               placeholder="انتخاب تاریخ"
+              fullWidth
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
               ساعت شروع
             </label>

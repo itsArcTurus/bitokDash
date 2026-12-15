@@ -62,9 +62,12 @@ export interface AppMeContext {
   permissions: {
     associationRole: "secretary" | "member";
     isSecretary: boolean;
+    isAssociationMember?: boolean;
     coordinatedBitIds: string[];
     memberBitIds: string[];
     mentorBitIds: string[];
+    canViewAssociationOverview?: boolean;
+    canViewAllTasks?: boolean;
     canManageBits: boolean;
     canManageTerms: boolean;
     canManageInvites: boolean;
