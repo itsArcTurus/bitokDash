@@ -31,7 +31,7 @@ export interface ProposedTask {
   suggestedBitId?: string | null;
   suggestedAssigneeName?: string | null;
   suggestedAssigneeId?: string | null;
-  collaborationMode?: "internal" | "outsourcing";
+  collaborationMode?: "internal" | "outsourcing" | "mentorship";
   priority: TaskPriority;
   relativeDaysFromNow: number;
   dependsOnTempId: string | null;
