@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bitMemberships, associationMemberships, comments, tasks } from "@/db/schema";
+import { bitMemberships, associationMemberships, comments, tasks, taskTags } from "@/db/schema";
 import {
   ensureActiveTermOrThrow,
   getAuthedContextWithPerms,
@@ -74,6 +74,11 @@ export async function POST(
   const data = parsed.data;
   const now = new Date().toISOString();
 
+  const existingTags = await db
+    .select({ id: taskTags.tagId })
+    .from(taskTags)
+    .where(eq(taskTags.taskId, id));
+
   // Check permissions
   if (data.resolution) {
     if (!ctx.permissions.canResolvePauseRequest(existing.bitId)) {
@@ -90,7 +95,10 @@ export async function POST(
       );
     }
   } else if (
-    !ctx.permissions.canCompleteOrRequestPauseTask(existing, ctx.user.id)
+    !ctx.permissions.canCompleteOrRequestPauseTask(
+      { ...existing, tags: existingTags },
+      ctx.user.id
+    )
   ) {
     return jsonErr("شما مجوز تغییر وضعیت این تسک را ندارید.", 403);
   }

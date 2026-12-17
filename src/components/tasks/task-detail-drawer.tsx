@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
+import { SearchableTaskSelect } from "@/components/ui/searchable-task-select";
 import { useApp } from "@/components/providers/app-context";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -141,6 +142,12 @@ export function TaskDetailDrawer({
     }
   }, [taskId, loadDetail]);
 
+  const isMentorOfTask = Boolean(
+    task &&
+      me &&
+      task.tags.some((tg) => me.permissions.mentorTagIds?.includes(tg.id))
+  );
+
   const canManageTask = Boolean(
     task &&
       me &&
@@ -149,17 +156,15 @@ export function TaskDetailDrawer({
   );
 
   const canActOnTask = Boolean(
-    task &&
-      me &&
-      (canManageTask ||
-        (me.permissions.memberBitIds.includes(task.bitId) &&
-          task.assigneeId === me.user.id))
+    task && me && (canManageTask || task.assigneeId === me.user.id)
   );
 
   const canComment = Boolean(
     task &&
       me &&
-      (canManageTask ||
+      (canActOnTask ||
+        isMentorOfTask ||
+        me.permissions.isCoreCircle ||
         me.permissions.memberBitIds.includes(task.bitId) ||
         me.permissions.mentorBitIds.includes(task.bitId))
   );
@@ -306,6 +311,7 @@ export function TaskDetailDrawer({
     ? candidateTasks.filter(
         (t) =>
           t.id !== task.id &&
+          t.status !== "completed" &&
           t.status !== "cancelled" &&
           !existingPrereqSet.has(t.id)
       )
@@ -665,23 +671,17 @@ export function TaskDetailDrawer({
 
               {canManageTask && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={selectedPrereqId}
-                    onChange={(e) => setSelectedPrereqId(e.target.value)}
-                    disabled={selectablePrereqs.length === 0}
-                    className="h-8 flex-1 min-w-[200px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
-                  >
-                    <option value="">
-                      {selectablePrereqs.length === 0
-                        ? "تسک قابل انتخاب دیگری موجود نیست"
-                        : "انتخاب تسک پیش‌نیاز..."}
-                    </option>
-                    {selectablePrereqs.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        [{t.bitName}] {t.title}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex-1 min-w-[200px]">
+                    <SearchableTaskSelect
+                      ariaLabel="انتخاب تسک پیش‌نیاز"
+                      placeholder="جستجو و انتخاب تسک پیش‌نیاز..."
+                      compact
+                      disabled={selectablePrereqs.length === 0}
+                      value={selectedPrereqId}
+                      onChange={setSelectedPrereqId}
+                      tasks={selectablePrereqs}
+                    />
+                  </div>
                   <Button
                     type="button"
                     size="sm"

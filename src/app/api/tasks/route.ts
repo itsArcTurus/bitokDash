@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bits, tasks, taskTags } from "@/db/schema";
+import { bits, taskDependencies, tasks, taskTags } from "@/db/schema";
 import {
   ensureActiveTermOrThrow,
   getAuthedContextWithPerms,
@@ -20,6 +20,7 @@ const CreateTaskSchema = z.object({
   assigneeId: z.string().nullable().optional().default(null),
   deadline: z.string().nullable().optional().default(null),
   tagIds: z.array(z.string()).optional().default([]),
+  dependsOnTaskIds: z.array(z.string()).optional().default([]),
 });
 
 export async function GET(req: Request) {
@@ -37,6 +38,9 @@ export async function GET(req: Request) {
   if (onlyDeleted) {
     // Only Secretary or Bit Coordinator of the deleted task's bit can see Trash
     list = list.filter((t) => ctx.permissions.canRestoreTask(t.bitId));
+  } else {
+    // Enforce role-based task visibility
+    list = list.filter((t) => ctx.permissions.canViewTask(t, ctx.user.id));
   }
 
   const bitId = searchParams.get("bitId");
@@ -73,8 +77,8 @@ export async function POST(req: Request) {
   const parsed = CreateTaskSchema.safeParse(body);
   if (!parsed.success) return jsonErr("عنوان و بیت تسک معتبر نیست.", 400);
 
-  if (!ctx.permissions.canCreateTaskInBit(parsed.data.bitId)) {
-    return jsonErr("شما مجوز ساخت تسک در این بیت را ندارید.", 403);
+  if (!ctx.permissions.canCreateTaskInTag(parsed.data.bitId, parsed.data.tagIds)) {
+    return jsonErr("شما مجوز ساخت تسک در این بیت یا زیربخش را ندارید.", 403);
   }
 
   const targetTermId = parsed.data.termId || ctx.activeTerm?.id;
@@ -112,6 +116,17 @@ export async function POST(req: Request) {
   if (parsed.data.tagIds.length > 0) {
     await db.insert(taskTags).values(
       parsed.data.tagIds.map((tagId) => ({ taskId, tagId }))
+    );
+  }
+
+  const uniqueDepIds = Array.from(new Set(parsed.data.dependsOnTaskIds.filter(Boolean)));
+  if (uniqueDepIds.length > 0) {
+    await db.insert(taskDependencies).values(
+      uniqueDepIds.map((dependsOnTaskId) => ({
+        taskId,
+        dependsOnTaskId,
+        createdAt: now,
+      }))
     );
   }
 

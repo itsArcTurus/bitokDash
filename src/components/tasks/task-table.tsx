@@ -47,10 +47,7 @@ export function TaskTable({
                     me.permissions.coordinatedBitIds.includes(t.bitId))
               );
               const canComplete = Boolean(
-                me &&
-                  (canEditBit ||
-                    (me.permissions.memberBitIds.includes(t.bitId) &&
-                      t.assigneeId === me.user.id))
+                me && (canEditBit || t.assigneeId === me.user.id)
               );
 
               return (

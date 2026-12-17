@@ -17,9 +17,6 @@ export default function MembersPage() {
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">
             اعضای {me?.association.name ?? "انجمن"}
           </h1>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            مشاهده و مدیریت اعضای انجمن، نقش‌ها، بیت‌های فعال و ارسال پیام مستقیم
-          </p>
         </div>
 
         {me?.permissions.isSecretary && (

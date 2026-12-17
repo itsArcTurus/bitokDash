@@ -10,6 +10,7 @@ import {
   Plus,
   Tag,
   Trash2,
+  Users,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,8 @@ interface TagItem {
   description: string;
   color: string;
   targetDate?: string | null;
+  mentors?: Array<{ id: string; fullName: string; avatarColor: string }>;
+  teamMembers?: Array<{ id: string; fullName: string; avatarColor: string }>;
   participatingBits?: Array<{ id: string; name: string; color: string }>;
   stats: { total: number; completed: number; progress: number };
 }
@@ -72,6 +75,12 @@ export default function TagsPage() {
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("#0D9488");
   const [targetDate, setTargetDate] = useState<string | null>(null);
+  const [selectedMentorIds, setSelectedMentorIds] = useState<string[]>([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [editingMentorsTag, setEditingMentorsTag] = useState<TagItem | null>(null);
+  const [editingMentorIds, setEditingMentorIds] = useState<string[]>([]);
+  const [editingMemberIds, setEditingMemberIds] = useState<string[]>([]);
+  const [savingMentors, setSavingMentors] = useState(false);
 
   const loadTags = useCallback(async () => {
     if (!selectedTermId) return;
@@ -130,6 +139,8 @@ export default function TagsPage() {
         description: description.trim(),
         color,
         targetDate,
+        mentorIds: selectedMentorIds,
+        memberIds: selectedMemberIds,
       }),
     });
     const d = await res.json();
@@ -141,8 +152,40 @@ export default function TagsPage() {
     setName("");
     setDescription("");
     setTargetDate(null);
+    setSelectedMentorIds([]);
+    setSelectedMemberIds([]);
     setOpen(false);
     loadTags();
+  };
+
+  const handleSaveMentors = async () => {
+    if (!editingMentorsTag) return;
+    setSavingMentors(true);
+    try {
+      const canEditMentors = Boolean(
+        me?.permissions.isSecretary ||
+          (editingMentorsTag.bitId &&
+            me?.permissions.coordinatedBitIds.includes(editingMentorsTag.bitId))
+      );
+      const payload = canEditMentors
+        ? { mentorIds: editingMentorIds, memberIds: editingMemberIds }
+        : { memberIds: editingMemberIds };
+      const res = await fetch(`/api/tags/${editingMentorsTag.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        showToast(d.error || "خطا در ذخیره تیم و منتورهای زیربخش.", "error");
+        return;
+      }
+      showToast("منتورها و اعضای تیم زیربخش به‌روزرسانی شد.", "success");
+      setEditingMentorsTag(null);
+      loadTags();
+    } finally {
+      setSavingMentors(false);
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -160,9 +203,6 @@ export default function TagsPage() {
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">
             رویدادها و تگ‌های موضوعی
           </h1>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            دسته‌بندی تسک‌های مرتبط با یک رویداد خاص (در سطح یک بیت یا مشترک بین چند بیت)
-          </p>
         </div>
         {canCreate && (
           <Button onClick={openCreateModal}>
@@ -256,6 +296,72 @@ export default function TagsPage() {
                       {tg.description}
                     </p>
                   )}
+
+                  <div className="mt-3 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
+                        <Users className="h-3 w-3" strokeWidth={1.75} />
+                        منتورها:
+                      </span>
+                      {tg.mentors && tg.mentors.length > 0 ? (
+                        tg.mentors.map((mentor) => (
+                          <span
+                            key={mentor.id}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]"
+                          >
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: mentor.avatarColor }}
+                            />
+                            {mentor.fullName}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] text-[var(--ink-subtle)]">
+                          تعیین نشده
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-[var(--ink-muted)]">
+                        تیم اجرایی:
+                      </span>
+                      {tg.teamMembers && tg.teamMembers.length > 0 ? (
+                        tg.teamMembers.map((tm) => (
+                          <span
+                            key={tm.id}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--ink-primary)]"
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: tm.avatarColor }}
+                            />
+                            {tm.fullName}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] text-[var(--ink-subtle)]">
+                          بدون عضو ثابت
+                        </span>
+                      )}
+                      {(me?.permissions.isSecretary ||
+                        (tg.bitId &&
+                          me?.permissions.coordinatedBitIds.includes(tg.bitId))) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMentorsTag(tg);
+                            setEditingMentorIds(tg.mentors?.map((m) => m.id) ?? []);
+                            setEditingMemberIds(tg.teamMembers?.map((m) => m.id) ?? []);
+                          }}
+                          className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer mr-1"
+                        >
+                          مدیریت تیم و منتور
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-3">
@@ -370,6 +476,62 @@ export default function TagsPage() {
               ))}
             </div>
           </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">منتورهای زیربخش (اختیاری)</label>
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+              {(me?.members ?? []).map((member) => {
+                const active = selectedMentorIds.includes(member.id);
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedMentorIds((prev) =>
+                        active
+                          ? prev.filter((id) => id !== member.id)
+                          : [...prev, member.id]
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] cursor-pointer transition-colors ${
+                      active
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {member.fullName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">اعضای تیم اجرایی زیربخش (اختیاری)</label>
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+              {(me?.members ?? []).map((member) => {
+                const active = selectedMemberIds.includes(member.id);
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedMemberIds((prev) =>
+                        active
+                          ? prev.filter((id) => id !== member.id)
+                          : [...prev, member.id]
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] cursor-pointer transition-colors ${
+                      active
+                        ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
+                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    {member.fullName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               انصراف
@@ -377,6 +539,105 @@ export default function TagsPage() {
             <Button type="submit">ایجاد تگ</Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(editingMentorsTag)}
+        onClose={() => setEditingMentorsTag(null)}
+        title={`تیم و منتورهای «${editingMentorsTag?.name ?? ""}»`}
+      >
+        <div className="space-y-4">
+          {(me?.permissions.isSecretary ||
+            (editingMentorsTag?.bitId &&
+              me?.permissions.coordinatedBitIds.includes(editingMentorsTag.bitId))) && (
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-[var(--ink-primary)]">
+                منتورها
+              </label>
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+                {(me?.members ?? []).map((member) => {
+                  const active = editingMentorIds.includes(member.id);
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() =>
+                        setEditingMentorIds((prev) =>
+                          active
+                            ? prev.filter((id) => id !== member.id)
+                            : [...prev, member.id]
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                        active
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                          : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: member.avatarColor }}
+                      />
+                      {member.fullName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-[var(--ink-primary)]">
+              اعضای تیم اجرایی
+            </label>
+            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
+              {(me?.members ?? []).map((member) => {
+                const active = editingMemberIds.includes(member.id);
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() =>
+                      setEditingMemberIds((prev) =>
+                        active
+                          ? prev.filter((id) => id !== member.id)
+                          : [...prev, member.id]
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
+                      active
+                        ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
+                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: member.avatarColor }}
+                    />
+                    {member.fullName}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setEditingMentorsTag(null)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="button"
+              disabled={savingMentors}
+              onClick={handleSaveMentors}
+            >
+              ذخیره تغییرات
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

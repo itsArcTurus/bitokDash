@@ -59,11 +59,20 @@ export function TopPill() {
     ? "دبیر انجمن"
     : (me?.permissions.coordinatedBitIds.length ?? 0) > 0
       ? "کوردینیتور بیت"
-      : (me?.permissions.memberBitIds.length ?? 0) > 0
-        ? "عضو بیت"
-        : (me?.permissions.mentorBitIds.length ?? 0) > 0
+      : me?.permissions.isCoreCircle
+        ? "عضو حلقه اصلی"
+        : (me?.permissions.mentorTagIds?.length ?? 0) > 0 ||
+            (me?.permissions.mentorBitIds.length ?? 0) > 0
           ? "منتور تخصصی"
-          : "عضو انجمن";
+          : (me?.permissions.memberBitIds.length ?? 0) > 0
+            ? "عضو بیت"
+            : "عضو عادی";
+
+  const canUseAi = Boolean(
+    me?.permissions.isSecretary ||
+      (me?.permissions.coordinatedBitIds.length ?? 0) > 0 ||
+      (me?.permissions.mentorTagIds?.length ?? 0) > 0
+  );
 
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -125,7 +134,7 @@ export function TopPill() {
             {clockText || "امروز"}
           </span>
 
-          {me && (
+          {me && canUseAi && (
             <>
               <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden sm:block" />
               <Link

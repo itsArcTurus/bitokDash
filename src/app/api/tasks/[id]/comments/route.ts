@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { comments, tasks } from "@/db/schema";
+import { comments, tasks, taskTags } from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 import { createNotification } from "@/lib/audit";
 
@@ -24,8 +24,17 @@ export async function POST(
     .where(and(eq(tasks.id, taskId), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
   if (!task) return jsonErr("تسک یافت نشد.", 404);
 
-  if (!ctx.permissions.canCommentOnTask(task.bitId)) {
-    return jsonErr("برای ثبت کامنت باید عضو این بیت، منتور یا دبیر باشید.", 403);
+  const linkedTags = await db
+    .select({ id: taskTags.tagId })
+    .from(taskTags)
+    .where(eq(taskTags.taskId, taskId));
+
+  const canView = ctx.permissions.canViewTask(
+    { bitId: task.bitId, assigneeId: task.assigneeId, tags: linkedTags },
+    ctx.user.id
+  );
+  if (!canView && !ctx.permissions.canCommentOnTask(task.bitId)) {
+    return jsonErr("شما مجوز ثبت کامنت روی این تسک را ندارید.", 403);
   }
 
   const body = await req.json();

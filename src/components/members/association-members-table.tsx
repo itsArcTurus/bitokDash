@@ -11,7 +11,7 @@ export interface AssociationMemberRow {
   username: string;
   fullName: string;
   avatarColor: string;
-  associationRole: "secretary" | "member";
+  associationRole: "secretary" | "core_member" | "member";
   joinedAt: string;
   bitRoles: Array<{
     bitId: string;
@@ -78,7 +78,7 @@ export function AssociationMembersTable() {
 
   const updateRole = async (
     userId: string,
-    associationRole: "secretary" | "member"
+    associationRole: "secretary" | "core_member" | "member"
   ) => {
     setBusyId(userId);
     try {
@@ -297,19 +297,25 @@ export function AssociationMembersTable() {
                             onChange={(e) =>
                               updateRole(
                                 m.id,
-                                e.target.value as "secretary" | "member"
+                                e.target.value as
+                                  | "secretary"
+                                  | "core_member"
+                                  | "member"
                               )
                             }
-                            className="h-9 w-36 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[var(--accent)] cursor-pointer disabled:opacity-50"
+                            className="h-9 w-40 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[var(--accent)] cursor-pointer disabled:opacity-50"
                           >
-                            <option value="secretary">دبیر</option>
-                            <option value="member">عضو انجمن</option>
+                            <option value="secretary">دبیر انجمن</option>
+                            <option value="core_member">عضو حلقه اصلی</option>
+                            <option value="member">عضو عادی</option>
                           </select>
                         ) : (
                           <span className="inline-flex items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]">
                             {m.associationRole === "secretary"
-                              ? "دبیر"
-                              : "عضو انجمن"}
+                              ? "دبیر انجمن"
+                              : m.associationRole === "core_member"
+                                ? "عضو حلقه اصلی"
+                                : "عضو عادی"}
                           </span>
                         )}
                       </td>

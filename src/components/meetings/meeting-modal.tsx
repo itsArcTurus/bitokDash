@@ -46,8 +46,8 @@ export function MeetingModal({
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
   const [audienceType, setAudienceType] = useState<
-    "association" | "bit" | "custom"
-  >("association");
+    "association" | "core_circle" | "bit" | "custom"
+  >("core_circle");
   const [bitId, setBitId] = useState<string>("");
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [tagId, setTagId] = useState<string>("");
@@ -66,10 +66,10 @@ export function MeetingModal({
     setSelectedMemberIds([]);
 
     if (isSecretary) {
-      setAudienceType("association");
+      setAudienceType("core_circle");
       setBitId(managedBits[0]?.id ?? "");
     } else if (managedBits.length > 0) {
-      setAudienceType("bit");
+      setAudienceType("core_circle");
       setBitId(managedBits[0].id);
     } else {
       setAudienceType("custom");
@@ -180,7 +180,6 @@ export function MeetingModal({
       open={open}
       onClose={onClose}
       title="تنظیم جلسه جدید"
-      subtitle="زمان‌بندی جلسه داخلی، انتخاب مخاطبان و ارسال اعلان دعوت"
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -286,6 +285,19 @@ export function MeetingModal({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
+            {(isSecretary || managedBits.length > 0) && (
+              <button
+                type="button"
+                onClick={() => setAudienceType("core_circle")}
+                className={`h-8 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                  audienceType === "core_circle"
+                    ? "border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)] font-semibold"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                اعضای حلقه اصلی
+              </button>
+            )}
             {isSecretary && (
               <button
                 type="button"

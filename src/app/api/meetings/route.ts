@@ -26,7 +26,7 @@ const CreateMeetingSchema = z.object({
   location: z.string().trim().max(300).default(""),
   startsAt: z.string().trim().min(1),
   durationMinutes: z.number().int().min(15).max(480).default(60),
-  audienceType: z.enum(["association", "bit", "custom"]),
+  audienceType: z.enum(["association", "core_circle", "bit", "custom"]),
   bitId: z.string().nullable().optional(),
   tagId: z.string().nullable().optional(),
   attendeeIds: z.array(z.string()).optional(),
@@ -152,7 +152,11 @@ export async function GET(req: Request) {
     };
   });
 
-  return jsonOk({ meetings: result });
+  const visibleResult = ctx.permissions.canViewMeetings
+    ? result
+    : result.filter((m) => m.isMyMeeting);
+
+  return jsonOk({ meetings: visibleResult });
 }
 
 export async function POST(req: Request) {
@@ -193,6 +197,10 @@ export async function POST(req: Request) {
   if (data.audienceType === "association") {
     if (!ctx.permissions.isSecretary) {
       return jsonErr("فقط دبیر انجمن می‌تواند جلسه عمومی انجمن ثبت کند.", 403);
+    }
+  } else if (data.audienceType === "core_circle") {
+    if (!ctx.permissions.canCreateAnyMeeting) {
+      return jsonErr("عدم دسترسی به ثبت جلسه حلقه اصلی.", 403);
     }
   } else if (data.audienceType === "bit") {
     if (!cleanBitId) {
@@ -236,6 +244,9 @@ export async function POST(req: Request) {
   const attendeeSet = new Set<string>();
   if (data.audienceType === "association") {
     for (const m of assocMembers) attendeeSet.add(m.userId);
+    attendeeSet.add(ctx.user.id);
+  } else if (data.audienceType === "core_circle") {
+    for (const uid of ctx.permissions.coreCircleUserIds) attendeeSet.add(uid);
     attendeeSet.add(ctx.user.id);
   } else if (data.audienceType === "bit" && cleanBitId) {
     const bitMembers = await db

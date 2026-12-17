@@ -49,11 +49,111 @@ describe("Cumulative RBAC permissions", () => {
     ).toBe(true);
     expect(
       perms.canClaimUnassignedTask({ bitId: "bit-media", assigneeId: null })
-    ).toBe(true);
+    ).toBe(false);
 
-    // Mentor capabilities on bit-zerobit
+    // Mentor capabilities on bit-zerobit (cannot edit unrelated tasks not assigned to them)
     expect(perms.canCommentOnTask("bit-zerobit")).toBe(true);
-    expect(perms.canCompleteOrRequestPauseTask({ bitId: "bit-zerobit", assigneeId: "u-sara" }, "u-sara")).toBe(false);
+    expect(perms.canCompleteOrRequestPauseTask({ bitId: "bit-zerobit", assigneeId: "u-other" }, "u-sara")).toBe(false);
+    // Any assignee can complete/pause their own assigned task
+    expect(perms.canCompleteOrRequestPauseTask({ bitId: "bit-zerobit", assigneeId: "u-sara" }, "u-sara")).toBe(true);
+  });
+
+  it("enforces hierarchical and cumulative task visibility across all 6 roles", () => {
+    const coreUsers = ["u-sec", "u-core", "u-coord"];
+
+    const taskBySec = { bitId: "bit-a", assigneeId: "u-sec", tags: [] };
+    const taskByCore = { bitId: "bit-b", assigneeId: "u-core", tags: [] };
+    const taskByCoord = { bitId: "bit-a", assigneeId: "u-coord", tags: [] };
+    const taskByBitMemberA = { bitId: "bit-a", assigneeId: "u-mem-a", tags: [{ id: "tag-team1" }] };
+    const taskByBitMemberB = { bitId: "bit-b", assigneeId: "u-mem-b", tags: [{ id: "tag-team2" }] };
+    const taskUnassignedA = { bitId: "bit-a", assigneeId: null, tags: [] };
+
+    // 1. Secretary sees everything
+    const sec = resolveEffectivePermissions({
+      associationRole: "secretary",
+      bitMemberships: [],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(sec.isCoreCircle).toBe(true);
+    expect(sec.canViewTask(taskByBitMemberB, "u-sec")).toBe(true);
+    expect(sec.canViewTask(taskUnassignedA, "u-sec")).toBe(true);
+
+    // 2. Core Circle Member sees all core circle tasks, NOT bit-member tasks
+    const core = resolveEffectivePermissions({
+      associationRole: "core_member",
+      bitMemberships: [],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(core.isCoreCircle).toBe(true);
+    expect(core.canViewAssociationOverview).toBe(true);
+    expect(core.canViewMeetings).toBe(true);
+    expect(core.canViewTask(taskBySec, "u-core")).toBe(true);
+    expect(core.canViewTask(taskByCore, "u-core")).toBe(true);
+    expect(core.canViewTask(taskByCoord, "u-core")).toBe(true);
+    expect(core.canViewTask(taskByBitMemberA, "u-core")).toBe(false);
+    expect(core.canViewTask(taskByBitMemberB, "u-core")).toBe(false);
+
+    // 3. Coordinator sees core circle tasks + all tasks in their own bit
+    const coord = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "coordinator" }],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(coord.isCoreCircle).toBe(true);
+    expect(coord.canViewTask(taskBySec, "u-coord")).toBe(true);
+    expect(coord.canViewTask(taskByCore, "u-coord")).toBe(true);
+    expect(coord.canViewTask(taskByBitMemberA, "u-coord")).toBe(true);
+    expect(coord.canViewTask(taskUnassignedA, "u-coord")).toBe(true);
+    expect(coord.canViewTask(taskByBitMemberB, "u-coord")).toBe(false);
+
+    // 4. Standalone Mentor sees only their tag/team tasks + own assigned tasks
+    const mentor = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "mentor" }],
+      mentorTagIds: ["tag-team1"],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(mentor.isCoreCircle).toBe(false);
+    expect(mentor.canViewAssociationOverview).toBe(false);
+    expect(mentor.canViewMeetings).toBe(false);
+    expect(mentor.canViewTask(taskByBitMemberA, "u-mentor")).toBe(true);
+    expect(mentor.canViewTask(taskByBitMemberB, "u-mentor")).toBe(false);
+    expect(mentor.canViewTask({ bitId: "bit-b", assigneeId: "u-mentor", tags: [] }, "u-mentor")).toBe(true);
+    // Mentor monitors & guides team tasks, does NOT manage team structure or edit/complete others' tasks
+    expect(mentor.canCreateTaskInTag("bit-a", ["tag-team1"])).toBe(false);
+    expect(mentor.canManageTagTeam("tag-team1", "bit-a")).toBe(false);
+    expect(mentor.canEditTask(taskByBitMemberA, "u-mentor")).toBe(false);
+    expect(mentor.canCompleteOrRequestPauseTask(taskByBitMemberA, "u-mentor")).toBe(false);
+    expect(mentor.canCompleteOrRequestPauseTask({ bitId: "bit-a", assigneeId: "u-mentor", tags: [{ id: "tag-team1" }] }, "u-mentor")).toBe(true);
+
+    // 5. Core Circle + Mentor (cumulative!) sees core circle tasks + their tag/team tasks
+    const coreMentor = resolveEffectivePermissions({
+      associationRole: "core_member",
+      bitMemberships: [{ bitId: "bit-a", role: "mentor" }],
+      mentorTagIds: ["tag-team1"],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(coreMentor.canViewTask(taskBySec, "u-core-mentor")).toBe(true);
+    expect(coreMentor.canViewTask(taskByBitMemberA, "u-core-mentor")).toBe(true);
+    expect(coreMentor.canViewTask(taskByBitMemberB, "u-core-mentor")).toBe(false);
+
+    // 6. Bit Member & Regular Member see ONLY tasks assigned to themselves
+    const bitMember = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-a", role: "member" }],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(bitMember.canViewTask(taskByBitMemberA, "u-mem-a")).toBe(true);
+    expect(bitMember.canViewTask(taskBySec, "u-mem-a")).toBe(false);
+    expect(bitMember.canViewTask(taskUnassignedA, "u-mem-a")).toBe(false);
+
+    const regularMember = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [],
+      coreCircleUserIds: coreUsers,
+    });
+    expect(regularMember.canViewTask({ bitId: "bit-b", assigneeId: "u-reg", tags: [] }, "u-reg")).toBe(true);
+    expect(regularMember.canViewTask(taskByBitMemberA, "u-reg")).toBe(false);
   });
 
   it("denies workload access to mentors and bit members", () => {

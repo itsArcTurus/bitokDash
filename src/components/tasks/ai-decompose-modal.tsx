@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Check, Link2, Sparkles, Wand2 } from "lucide-react";
+import { Check, Link2, Plus, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
 import { useApp } from "@/components/providers/app-context";
 import { useToast } from "@/components/ui/toast";
 import { toPersianDigits } from "@/lib/jalali";
@@ -14,8 +15,10 @@ interface ProposedTaskRow {
   selected: boolean;
   title: string;
   description: string;
+  bitId: string;
   priority: "low" | "normal" | "high";
   relativeDaysFromNow: number;
+  deadline: string | null;
   dependsOnTempId: string | null;
   assigneeId: string;
   subtasks: string[];
@@ -25,10 +28,14 @@ export function AiDecomposeModal({
   open,
   onClose,
   onCreated,
+  initialGoal,
+  initialBitId,
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: () => Promise<void> | void;
+  onCreated: (createdTagId?: string | null) => Promise<void> | void;
+  initialGoal?: string;
+  initialBitId?: string | null;
 }) {
   const { me } = useApp();
   const { showToast } = useToast();
@@ -42,6 +49,8 @@ export function AiDecomposeModal({
   const [goal, setGoal] = useState("");
   const [bitId, setBitId] = useState("");
   const [tagId, setTagId] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [targetDeadline, setTargetDeadline] = useState<string | null>(null);
   const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
 
   const [generating, setGenerating] = useState(false);
@@ -54,12 +63,13 @@ export function AiDecomposeModal({
 
   useEffect(() => {
     if (!open) return;
-    setBitId((prev) => prev || firstBitId);
+    if (initialGoal) setGoal(initialGoal);
+    setBitId((prev) => initialBitId || prev || firstBitId);
     fetch("/api/tags", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { tags: [] }))
       .then((d) => setTags(d.tags ?? []))
       .catch(() => {});
-  }, [open, firstBitId]);
+  }, [open, firstBitId, initialGoal, initialBitId]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +83,7 @@ export function AiDecomposeModal({
           goal: goal.trim(),
           bitId,
           tagId: tagId || null,
+          targetDeadline,
         }),
       });
       const data = await res.json();
@@ -82,14 +93,28 @@ export function AiDecomposeModal({
       }
       setSummary(data.summary);
       setSource(data.source);
+      const allBits = me?.bits ?? [];
       setProposals(
-        ((data.tasks ?? []) as Array<Omit<ProposedTaskRow, "selected" | "assigneeId">>).map(
-          (t) => ({
+        ((data.tasks ?? []) as Array<
+          Omit<ProposedTaskRow, "selected" | "assigneeId" | "bitId" | "deadline"> & {
+            suggestedBitName?: string | null;
+          }
+        >).map((t) => {
+          const matchedBit = t.suggestedBitName
+            ? allBits.find(
+                (b) => b.name.toLowerCase() === t.suggestedBitName!.toLowerCase()
+              )
+            : undefined;
+          const d = new Date();
+          d.setDate(d.getDate() + (t.relativeDaysFromNow || 5));
+          return {
             ...t,
             selected: true,
+            bitId: matchedBit?.id ?? bitId,
+            deadline: d.toISOString(),
             assigneeId: "",
-          })
-        )
+          };
+        })
       );
     } finally {
       setGenerating(false);
@@ -106,6 +131,7 @@ export function AiDecomposeModal({
       const payload = {
         bitId,
         tagIds: tagId ? [tagId] : [],
+        newProjectTagName: !tagId && newProjectName.trim().length >= 2 ? newProjectName.trim() : undefined,
         tasks: selected.map((p) => {
           const d = new Date();
           d.setDate(d.getDate() + (p.relativeDaysFromNow || 5));
@@ -113,9 +139,10 @@ export function AiDecomposeModal({
             tempId: p.tempId,
             title: p.title,
             description: p.description,
+            bitId: p.bitId || bitId,
             priority: p.priority,
             assigneeId: p.assigneeId || null,
-            deadline: d.toISOString(),
+            deadline: p.deadline || d.toISOString(),
             dependsOnTempId:
               p.dependsOnTempId && selectedIds.has(p.dependsOnTempId)
                 ? p.dependsOnTempId
@@ -141,8 +168,9 @@ export function AiDecomposeModal({
       );
       setProposals([]);
       setGoal("");
+      setNewProjectName("");
       onClose();
-      await onCreated();
+      await onCreated(data.tagId ?? (tagId || null));
     } finally {
       setSaving(false);
     }
@@ -152,8 +180,7 @@ export function AiDecomposeModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="استودیو تبدیل هدف یا مسئله به تسک (هوش مصنوعی)"
-      subtitle="هدف کلی را بنویسید؛ سیستم تسک‌ها، زیرمراحل و وابستگی‌ها را استخراج می‌کند"
+      title="ساخت پروژه یا رویداد با هوش مصنوعی"
       maxWidthClass="max-w-3xl"
     >
       <div className="space-y-5">
@@ -172,10 +199,10 @@ export function AiDecomposeModal({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
-                بیت مسئول
+                بیت اصلی
               </label>
               <select
                 value={bitId}
@@ -191,20 +218,40 @@ export function AiDecomposeModal({
             </div>
             <div>
               <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
-                تگ رویداد / موضوع (اختیاری)
+                رویداد / پروژه
               </label>
-              <select
-                value={tagId}
-                onChange={(e) => setTagId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
-              >
-                <option value="">بدون تگ رویداد</option>
-                {tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <div className="flex gap-1.5">
+                <select
+                  value={tagId}
+                  onChange={(e) => setTagId(e.target.value)}
+                  className="h-9 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+                >
+                  <option value="">ساخت پروژه جدید</option>
+                  {tags.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                {!tagId && (
+                  <input
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    placeholder="نام پروژه..."
+                    className="h-9 w-28 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+                  />
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
+                ددلاین هدف نهایی (اختیاری)
+              </label>
+              <JalaliDatePicker
+                value={targetDeadline}
+                onChange={setTargetDeadline}
+                placeholder="انتخاب تاریخ رویداد"
+              />
             </div>
           </div>
 
@@ -291,6 +338,27 @@ export function AiDecomposeModal({
 
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
                         <select
+                          aria-label="بیت تسک"
+                          value={p.bitId}
+                          onChange={(e) =>
+                            setProposals((prev) =>
+                              prev.map((x) =>
+                                x.tempId === p.tempId
+                                  ? { ...x, bitId: e.target.value }
+                                  : x
+                              )
+                            )
+                          }
+                          className="h-7 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2"
+                        >
+                          {(me?.bits ?? []).map((b) => (
+                            <option key={b.id} value={b.id}>
+                              بیت: {b.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
                           value={p.priority}
                           onChange={(e) =>
                             setProposals((prev) =>
@@ -335,9 +403,17 @@ export function AiDecomposeModal({
                           ))}
                         </select>
 
-                        <span className="text-[var(--ink-muted)] tabular-nums">
-                          ددلاین: {toPersianDigits(p.relativeDaysFromNow)} روز دیگر
-                        </span>
+                        <JalaliDatePicker
+                          value={p.deadline}
+                          onChange={(val) =>
+                            setProposals((prev) =>
+                              prev.map((x) =>
+                                x.tempId === p.tempId ? { ...x, deadline: val } : x
+                              )
+                            )
+                          }
+                          compact
+                        />
 
                         {p.dependsOnTempId && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 dark:bg-rose-950/50 px-2 py-0.5 text-[10px] text-rose-700 dark:text-rose-300">
@@ -350,6 +426,25 @@ export function AiDecomposeModal({
                             )}
                           </span>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProposals((prev) =>
+                              prev
+                                .filter((x) => x.tempId !== p.tempId)
+                                .map((x) =>
+                                  x.dependsOnTempId === p.tempId
+                                    ? { ...x, dependsOnTempId: null }
+                                    : x
+                                )
+                            )
+                          }
+                          title="حذف این تسک پیشنهادی"
+                          className="inline-flex items-center justify-center h-7 w-7 rounded-md text-[var(--ink-muted)] hover:bg-rose-500/12 hover:text-rose-600 transition-colors cursor-pointer mr-auto"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
 
                       {p.subtasks.length > 0 && (
@@ -363,13 +458,45 @@ export function AiDecomposeModal({
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <Button variant="ghost" onClick={onClose}>
-                انصراف
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const nextId = `manual-${Date.now()}`;
+                  const d = new Date();
+                  d.setDate(d.getDate() + 3);
+                  setProposals((prev) => [
+                    ...prev,
+                    {
+                      tempId: nextId,
+                      selected: true,
+                      title: "تسک جدید",
+                      description: "",
+                      bitId: bitId || manageableBits[0]?.id || "",
+                      priority: "normal",
+                      relativeDaysFromNow: 3,
+                      deadline: targetDeadline || d.toISOString(),
+                      dependsOnTempId: null,
+                      assigneeId: "",
+                      subtasks: [],
+                    },
+                  ]);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>+ افزودن تسک دستی به لیست</span>
               </Button>
-              <Button onClick={handleBatchCreate} loading={saving}>
-                ساخت {toPersianDigits(proposals.filter((p) => p.selected).length)} تسک انتخاب‌شده
-              </Button>
+
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" onClick={onClose}>
+                  انصراف
+                </Button>
+                <Button onClick={handleBatchCreate} loading={saving}>
+                  ساخت {toPersianDigits(proposals.filter((p) => p.selected).length)} تسک انتخاب‌شده
+                </Button>
+              </div>
             </div>
           </div>
         )}

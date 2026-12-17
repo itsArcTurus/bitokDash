@@ -75,21 +75,28 @@ export function BottomDock({
   const canSeeTrash =
     me?.permissions.isSecretary ||
     (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
+  const isCoreCircle = Boolean(me?.permissions.isCoreCircle);
 
   const modules = [
     { href: "/", label: "خانه (برنامه امروز)", icon: Home },
-    { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
-    { href: "/meetings", label: "جلسات و تقویم", icon: CalendarClock },
-    { href: "/tags", label: "رویدادها و مسیر بحرانی", icon: Tag },
-    { href: "/tasks", label: "فضای کار تسک‌ها", icon: CheckSquare },
+    ...(isCoreCircle
+      ? [
+          { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
+          { href: "/meetings", label: "تقویم و جلسات انجمن", icon: CalendarClock },
+        ]
+      : []),
+    { href: "/tasks", label: "رویدادها و تسک‌ها", icon: CheckSquare },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
+    { href: "/tags", label: "زیربخش‌ها و منتورها", icon: Tag },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },
     { href: "/members", label: "اعضای انجمن", icon: Users },
-    { href: "/reports", label: "گزارش شورا", icon: FileBarChart2 },
+    ...(isCoreCircle
+      ? [{ href: "/reports", label: "گزارش شورا", icon: FileBarChart2 }]
+      : []),
     ...(canSeeTrash
       ? [{ href: "/trash", label: "حذف‌شده‌ها", icon: Trash2 }]
       : []),
-    { href: "/settings", label: "تنظیمات و AI", icon: Settings },
+    { href: "/settings", label: "تنظیمات و پروفایل", icon: Settings },
   ];
 
   return (

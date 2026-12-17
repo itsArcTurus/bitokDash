@@ -1,19 +1,27 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
+import { CheckCircle2, AlertCircle, Info, X, ArrowUpLeft } from "lucide-react";
 
 type ToastTone = "success" | "error" | "info";
+
+export interface ToastAction {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+}
 
 interface ToastItem {
   id: string;
   message: string;
   tone: ToastTone;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  showToast: (message: string, tone?: ToastTone) => void;
+  showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({
@@ -21,15 +29,19 @@ const ToastContext = createContext<ToastContextValue>({
 });
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const showToast = useCallback((message: string, tone: ToastTone = "info") => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts((prev) => [...prev, { id, message, tone }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
-  }, []);
+  const showToast = useCallback(
+    (message: string, tone: ToastTone = "info", action?: ToastAction) => {
+      const id = Math.random().toString(36).slice(2);
+      setToasts((prev) => [...prev, { id, message, tone, action }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, action ? 5200 : 3600);
+    },
+    []
+  );
 
   const dismiss = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -60,6 +72,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <span className="flex-1 text-xs font-medium text-[var(--ink-primary)]">
                 {toast.message}
               </span>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (toast.action?.onClick) toast.action.onClick();
+                    if (toast.action?.href) router.push(toast.action.href);
+                    dismiss(toast.id);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition-colors shrink-0 cursor-pointer"
+                >
+                  <span>{toast.action.label}</span>
+                  <ArrowUpLeft className="h-3 w-3" strokeWidth={2} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => dismiss(toast.id)}

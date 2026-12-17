@@ -12,7 +12,7 @@ import { logAudit } from "@/lib/audit";
 
 const UpdateMemberSchema = z.object({
   fullName: z.string().trim().min(2).max(80).optional(),
-  associationRole: z.enum(["secretary", "member"]).optional(),
+  associationRole: z.enum(["secretary", "core_member", "member"]).optional(),
 });
 
 export async function PATCH(
@@ -47,7 +47,8 @@ export async function PATCH(
   }
 
   if (
-    parsed.data.associationRole === "member" &&
+    parsed.data.associationRole &&
+    parsed.data.associationRole !== "secretary" &&
     membership.role === "secretary"
   ) {
     const allSecretaries = await db

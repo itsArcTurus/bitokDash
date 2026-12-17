@@ -10,10 +10,13 @@ export async function GET(req: Request) {
   const ctx = await getAuthedContextWithPerms(searchParams.get("termId"));
   if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
 
-  const allTasks = await getHydratedTasks({
+  const rawTasks = await getHydratedTasks({
     associationId: ctx.association.id,
     termId: ctx.activeTerm?.id,
   });
+  const allTasks = ctx.permissions.canViewAssociationOverview
+    ? rawTasks
+    : rawTasks.filter((t) => ctx.permissions.canViewTask(t, ctx.user.id));
 
   const assocBits = await db
     .select()

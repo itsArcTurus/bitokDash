@@ -55,7 +55,7 @@ export const associationMemberships = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    role: text("role", { enum: ["secretary", "member"] })
+    role: text("role", { enum: ["secretary", "core_member", "member"] })
       .notNull()
       .default("member"),
     joinedAt: text("joined_at").notNull(),
@@ -148,6 +148,40 @@ export const tags = sqliteTable(
   (table) => [
     index("tags_assoc_idx").on(table.associationId),
     index("tags_bit_idx").on(table.bitId),
+  ]
+);
+
+export const tagMentors = sqliteTable(
+  "tag_mentors",
+  {
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    assignedAt: text("assigned_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tagId, table.userId] }),
+    index("tag_mentors_user_idx").on(table.userId),
+  ]
+);
+
+export const tagMembers = sqliteTable(
+  "tag_members",
+  {
+    tagId: text("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    addedAt: text("added_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.tagId, table.userId] }),
+    index("tag_members_user_idx").on(table.userId),
   ]
 );
 
@@ -412,7 +446,7 @@ export const meetings = sqliteTable(
     startsAt: text("starts_at").notNull(),
     durationMinutes: integer("duration_minutes").notNull().default(60),
     audienceType: text("audience_type", {
-      enum: ["association", "bit", "custom"],
+      enum: ["association", "core_circle", "bit", "custom"],
     })
       .notNull()
       .default("association"),

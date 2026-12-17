@@ -16,6 +16,15 @@ import { ROLE_LABELS } from "@/lib/constants";
 import type { HydratedTask } from "@/lib/task-queries";
 import type { MemberWorkloadRow } from "@/lib/workload-analytics";
 
+interface BitSubSectionTag {
+  id: string;
+  name: string;
+  color: string;
+  bitId: string | null;
+  mentors?: Array<{ id: string; fullName: string; avatarColor: string }>;
+  teamMembers?: Array<{ id: string; fullName: string; avatarColor: string }>;
+}
+
 interface BitDetailInfo {
   id: string;
   name: string;
@@ -38,6 +47,7 @@ export default function BitDetailPage() {
   const { showToast } = useToast();
 
   const [bitInfo, setBitInfo] = useState<BitDetailInfo | null>(null);
+  const [subSections, setSubSections] = useState<BitSubSectionTag[]>([]);
   const [tasks, setTasks] = useState<HydratedTask[]>([]);
   const [workload, setWorkload] = useState<{
     scope: "association" | "bits";
@@ -62,13 +72,25 @@ export default function BitDetailPage() {
       setBitInfo(found ?? null);
 
       if (found) {
-        const tRes = await fetch(
-          `/api/tasks?termId=${encodeURIComponent(selectedTermId)}&bitId=${found.id}`,
-          { cache: "no-store" }
-        );
+        const [tRes, tagsRes] = await Promise.all([
+          fetch(
+            `/api/tasks?termId=${encodeURIComponent(selectedTermId)}&bitId=${found.id}`,
+            { cache: "no-store" }
+          ),
+          fetch(`/api/tags?termId=${encodeURIComponent(selectedTermId)}`, {
+            cache: "no-store",
+          }),
+        ]);
         if (tRes.ok) {
           const td = await tRes.json();
           setTasks(td.tasks ?? []);
+        }
+        if (tagsRes.ok) {
+          const tgd = await tagsRes.json();
+          const allTags = (tgd.tags ?? []) as BitSubSectionTag[];
+          setSubSections(
+            allTags.filter((tg) => tg.bitId === found.id || tg.bitId === null)
+          );
         }
 
         const canSeeBitWorkload =
@@ -237,6 +259,80 @@ export default function BitDetailPage() {
           ))}
         </div>
       </section>
+
+      {/* Sub-sections, Mentors & Teams */}
+      {subSections.length > 0 && (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+              زیربخش‌ها، منتورها و تیم‌های مرتبط
+            </h2>
+            <Link
+              href="/tags"
+              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            >
+              مدیریت زیربخش‌ها ←
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {subSections.map((ss) => (
+              <div
+                key={ss.id}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Link
+                    href={`/events/${ss.id}`}
+                    className="inline-flex items-center gap-2 text-xs font-bold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: ss.color }}
+                    />
+                    <span>{ss.name}</span>
+                  </Link>
+                  <Link
+                    href={`/tasks?tagId=${ss.id}`}
+                    className="text-[11px] text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                  >
+                    مشاهده تسک‌ها
+                  </Link>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-[var(--ink-muted)]">منتورها:</span>
+                  {ss.mentors && ss.mentors.length > 0 ? (
+                    ss.mentors.map((m) => (
+                      <span
+                        key={m.id}
+                        className="rounded-full bg-[var(--bg-recessed)] px-2 py-0.5 text-[10px] font-medium"
+                      >
+                        {m.fullName}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[var(--ink-subtle)]">تعیین نشده</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-[var(--ink-muted)]">اعضای تیم:</span>
+                  {ss.teamMembers && ss.teamMembers.length > 0 ? (
+                    ss.teamMembers.map((tm) => (
+                      <span
+                        key={tm.id}
+                        className="rounded-full border border-[var(--border-hairline)] px-2 py-0.5 text-[10px]"
+                      >
+                        {tm.fullName}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[var(--ink-subtle)]">بدون عضو ثابت</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Coordinator / Secretary Only Workload for this Bit */}
       {workload && (

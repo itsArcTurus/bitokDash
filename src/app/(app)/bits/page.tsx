@@ -99,9 +99,6 @@ export default function BitsPage() {
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">
             بیت‌ها (تیم‌های تخصصی)
           </h1>
-          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            نمای یکپارچه تمام تیم‌ها برای هماهنگی بین بیت‌ها؛ کلیک روی هر بیت جزئیات کامل را باز می‌کند
-          </p>
         </div>
 
         {me?.permissions.canManageBits && (

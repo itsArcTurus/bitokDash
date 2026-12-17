@@ -30,7 +30,11 @@ export async function GET(
     termId: ctx.activeTerm?.id,
   });
 
-  const eventTasks = allTasks.filter((t) => t.tags.some((tg) => tg.id === id));
+  const eventTasks = allTasks.filter(
+    (t) =>
+      t.tags.some((tg) => tg.id === id) &&
+      ctx.permissions.canViewTask(t, ctx.user.id)
+  );
 
   const edges: CriticalPathEdgeInput[] = [];
   for (const t of eventTasks) {
@@ -58,7 +62,7 @@ export async function GET(
     analysis,
     archifyWorkflow: buildArchifyWorkflowJson(analysis),
     availableTasks: eventTasks
-      .filter((t) => t.status !== "cancelled")
+      .filter((t) => t.status !== "cancelled" && t.status !== "completed")
       .map((t) => ({
         id: t.id,
         title: t.title,

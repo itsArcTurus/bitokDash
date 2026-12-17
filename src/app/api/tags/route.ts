@@ -1,7 +1,7 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bits, tags, tasks, taskTags } from "@/db/schema";
+import { bits, tagMembers, tagMentors, tags, tasks, taskTags, users } from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 import { logAudit } from "@/lib/audit";
 
@@ -11,6 +11,8 @@ const CreateTagSchema = z.object({
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().default("#0D9488"),
   description: z.string().trim().max(240).optional().default(""),
   targetDate: z.string().nullable().optional().default(null),
+  mentorIds: z.array(z.string()).optional().default([]),
+  memberIds: z.array(z.string()).optional().default([]),
 });
 
 export async function GET(req: Request) {
@@ -46,6 +48,50 @@ export async function GET(req: Request) {
   const taskMap = new Map(termTasks.map((t) => [t.id, t]));
   const allLinks = await db.select().from(taskTags);
 
+  const tagIds = assocTags.map((t) => t.id);
+  let mentorRows: Array<{
+    tagId: string;
+    id: string;
+    fullName: string;
+    avatarColor: string;
+  }> = [];
+  let memberRows: Array<{
+    tagId: string;
+    id: string;
+    fullName: string;
+    avatarColor: string;
+  }> = [];
+  if (tagIds.length > 0) {
+    try {
+      [mentorRows, memberRows] = await Promise.all([
+        db
+          .select({
+            tagId: tagMentors.tagId,
+            id: users.id,
+            fullName: users.fullName,
+            avatarColor: users.avatarColor,
+          })
+          .from(tagMentors)
+          .innerJoin(users, eq(users.id, tagMentors.userId))
+          .where(inArray(tagMentors.tagId, tagIds)),
+        db
+          .select({
+            tagId: tagMembers.tagId,
+            id: users.id,
+            fullName: users.fullName,
+            avatarColor: users.avatarColor,
+          })
+          .from(tagMembers)
+          .innerJoin(users, eq(users.id, tagMembers.userId))
+          .where(inArray(tagMembers.tagId, tagIds))
+          .catch(() => []),
+      ]);
+    } catch {
+      mentorRows = [];
+      memberRows = [];
+    }
+  }
+
   const enriched = assocTags.map((tag) => {
     const linkedTasks = allLinks
       .filter((l) => l.tagId === tag.id)
@@ -56,10 +102,18 @@ export async function GET(req: Request) {
     const cancelled = linkedTasks.filter((t) => t.status === "cancelled").length;
     const denom = linkedTasks.length - cancelled;
     const participatingBitIds = Array.from(new Set(linkedTasks.map((t) => t.bitId)));
+    const mentors = mentorRows
+      .filter((m) => m.tagId === tag.id)
+      .map(({ id, fullName, avatarColor }) => ({ id, fullName, avatarColor }));
+    const teamMembers = memberRows
+      .filter((m) => m.tagId === tag.id)
+      .map(({ id, fullName, avatarColor }) => ({ id, fullName, avatarColor }));
 
     return {
       ...tag,
       bitName: tag.bitId ? bitMap.get(tag.bitId)?.name ?? null : null,
+      mentors,
+      teamMembers,
       participatingBits: participatingBitIds
         .map((id) => bitMap.get(id))
         .filter(Boolean),
@@ -97,6 +151,7 @@ export async function POST(req: Request) {
   }
 
   const id = crypto.randomUUID();
+  const now = new Date().toISOString();
   await db.insert(tags).values({
     id,
     associationId: ctx.association.id,
@@ -105,8 +160,30 @@ export async function POST(req: Request) {
     color: parsed.data.color,
     description: parsed.data.description,
     targetDate: parsed.data.targetDate,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
   });
+
+  const uniqueMentorIds = Array.from(new Set(parsed.data.mentorIds.filter(Boolean)));
+  if (uniqueMentorIds.length > 0) {
+    await db.insert(tagMentors).values(
+      uniqueMentorIds.map((userId) => ({
+        tagId: id,
+        userId,
+        assignedAt: now,
+      }))
+    );
+  }
+
+  const uniqueMemberIds = Array.from(new Set(parsed.data.memberIds.filter(Boolean)));
+  if (uniqueMemberIds.length > 0) {
+    await db.insert(tagMembers).values(
+      uniqueMemberIds.map((userId) => ({
+        tagId: id,
+        userId,
+        addedAt: now,
+      }))
+    );
+  }
 
   await logAudit({
     associationId: ctx.association.id,

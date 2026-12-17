@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { SearchableTaskSelect } from "@/components/ui/searchable-task-select";
 import {
   BLOCK_CATEGORIES,
   CANCEL_CATEGORIES,
@@ -127,28 +128,17 @@ export function TransitionReasonModal({
             <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1.5">
               اگر به خاطر تسک دیگری متوقف شده، انتخابش کنید (اختیاری)
             </label>
-            <select
+            <SearchableTaskSelect
+              ariaLabel="انتخاب تسک مسدودکننده"
+              placeholder="— وابسته به تسک دیگر نیست (جستجو برای انتخاب...) —"
               value={blockedByTaskId}
-              onChange={(e) => {
-                setBlockedByTaskId(e.target.value);
-                if (e.target.value) setCategory("task_dependency");
+              onChange={(val) => {
+                setBlockedByTaskId(val);
+                if (val) setCategory("task_dependency");
               }}
-              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs outline-none focus:border-[var(--accent)]"
-            >
-              <option value="">— وابسته به تسک دیگر نیست (مسئله بیرونی/مدیریتی) —</option>
-              {candidateBlockers
-                .filter(
-                  (c) =>
-                    c.id !== task.id &&
-                    c.status !== "completed" &&
-                    c.status !== "cancelled"
-                )
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    [{c.bitName}] {c.title}
-                  </option>
-                ))}
-            </select>
+              tasks={candidateBlockers}
+              excludeIds={[task.id]}
+            />
           </div>
         )}
 

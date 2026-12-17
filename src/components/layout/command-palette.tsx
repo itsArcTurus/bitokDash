@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -35,6 +35,8 @@ import { useApp } from "@/components/providers/app-context";
 import { useTheme } from "@/components/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
+import { SearchableTaskSelect } from "@/components/ui/searchable-task-select";
 import { TASK_STATUS_META } from "@/lib/constants";
 
 interface QuickTask {
@@ -44,6 +46,7 @@ interface QuickTask {
   bitName: string;
   status: keyof typeof TASK_STATUS_META;
   assigneeId: string | null;
+  tags?: Array<{ id: string; name: string }>;
 }
 
 interface PaletteItem {
@@ -84,7 +87,7 @@ export function CommandPalette({
 }: {
   open: boolean;
   onClose: () => void;
-  onOpenAiStudio?: () => void;
+  onOpenAiStudio?: (prefillGoal?: string, prefillBitId?: string | null) => void;
 }) {
   const router = useRouter();
   const { me, selectedTermId, switchAssociation } = useApp();
@@ -92,16 +95,22 @@ export function CommandPalette({
   const { showToast } = useToast();
 
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [tasks, setTasks] = useState<QuickTask[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [aiRouting, setAiRouting] = useState(false);
 
   // Inline Quick Task Creation mode inside Command Palette
   const [mode, setMode] = useState<"command" | "quick-task">("command");
   const [newTitle, setNewTitle] = useState("");
   const [newBitId, setNewBitId] = useState("");
+  const [newTagId, setNewTagId] = useState("");
   const [newPriority, setNewPriority] = useState<"low" | "normal" | "high">("normal");
   const [newAssigneeId, setNewAssigneeId] = useState("");
+  const [newDeadline, setNewDeadline] = useState<string | null>(null);
+  const [newPrereqId, setNewPrereqId] = useState("");
+  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const [creatingTask, setCreatingTask] = useState(false);
 
   const creatableBits = useMemo(() => {
@@ -119,15 +128,28 @@ export function CommandPalette({
     setActiveIdx(0);
     setMode("command");
     setNewTitle("");
+    setNewTagId("");
     setNewPriority("normal");
     setNewAssigneeId("");
+    setNewDeadline(null);
+    setNewPrereqId("");
     setNewBitId(creatableBits[0]?.id ?? "");
 
-    fetch("/api/tasks", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { tasks: [] }))
-      .then((d) => setTasks(d.tasks ?? []))
+    Promise.all([
+      fetch("/api/tasks", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : { tasks: [] }
+      ),
+      fetch("/api/tags", { cache: "no-store" }).then((r) =>
+        r.ok ? r.json() : { tags: [] }
+      ),
+    ])
+      .then(([td, tgd]) => {
+        setTasks(td.tasks ?? []);
+        setTags(tgd.tags ?? []);
+      })
       .catch(() => {});
-  }, [open, creatableBits]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const notifyDataChanged = useCallback(() => {
     window.dispatchEvent(new Event("bitok:data-changed"));
@@ -138,8 +160,11 @@ export function CommandPalette({
     async (opts: {
       title: string;
       bitId?: string;
+      tagId?: string;
       priority?: "low" | "normal" | "high";
       assigneeId?: string | null;
+      deadline?: string | null;
+      prereqId?: string;
     }) => {
       const bitId = opts.bitId || creatableBits[0]?.id;
       const title = opts.title.trim();
@@ -163,6 +188,9 @@ export function CommandPalette({
             termId: selectedTermId ?? undefined,
             priority: opts.priority ?? "normal",
             assigneeId: opts.assigneeId || null,
+            deadline: opts.deadline ?? null,
+            tagIds: opts.tagId ? [opts.tagId] : [],
+            dependsOnTaskIds: opts.prereqId ? [opts.prereqId] : [],
           }),
         });
         const d = await res.json();
@@ -172,7 +200,11 @@ export function CommandPalette({
         }
         const bitName =
           creatableBits.find((b) => b.id === bitId)?.name ?? "بیت";
-        showToast(`تسک «${title}» در ${bitName} ساخته شد.`, "success");
+        const createdId = d.task?.id ?? d.id;
+        showToast(`تسک «${title}» در ${bitName} ساخته شد.`, "success", {
+          label: "مشاهده تسک",
+          href: createdId ? `/tasks?focus=${encodeURIComponent(createdId)}` : "/tasks",
+        });
         notifyDataChanged();
         onClose();
       } finally {
@@ -251,26 +283,95 @@ export function CommandPalette({
     [creatableBits]
   );
 
+  const runAiCommand = useCallback(
+    async (rawQuery: string) => {
+      const trimmed = rawQuery.trim();
+      if (trimmed.length < 2 || aiRouting) return;
+      setAiRouting(true);
+      try {
+        const res = await fetch("/api/ai/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: trimmed }),
+        });
+        const result = await res.json();
+        if (!res.ok) {
+          showToast(result.error || "تحلیل هوشمند ناموفق بود.", "error");
+          return;
+        }
+        const missing = (result.data?.missingFields ?? []) as string[];
+        if (result.intent === "create_project") {
+          onClose();
+          onOpenAiStudio?.(result.data?.goal || trimmed, result.data?.bitId ?? null);
+          showToast(result.summary || "آماده ساخت پروژه با هوش مصنوعی", "info");
+          return;
+        }
+        if (result.intent === "create_meeting") {
+          onClose();
+          const params = new URLSearchParams();
+          params.set("new", "1");
+          if (result.data?.title) params.set("title", result.data.title);
+          if (result.data?.bitId) params.set("bitId", result.data.bitId);
+          if (result.data?.location) params.set("location", result.data.location);
+          router.push(`/meetings?${params.toString()}`);
+          showToast(
+            missing.length > 0
+              ? `${result.summary} · لطفاً تکمیل کنید: ${missing.join("، ")}`
+              : result.summary,
+            "info"
+          );
+          return;
+        }
+        if (result.intent === "navigate" && result.data?.path) {
+          onClose();
+          router.push(result.data.path);
+          return;
+        }
+        // Default: create_task
+        setNewTitle(result.data?.title || trimmed);
+        setNewBitId(result.data?.bitId || creatableBits[0]?.id || "");
+        setNewPriority(result.data?.priority || "normal");
+        setNewAssigneeId(result.data?.assigneeId || "");
+        setMode("quick-task");
+        if (missing.length > 0) {
+          showToast(`لطفاً تکمیل کنید: ${missing.join("، ")}`, "info");
+        }
+      } finally {
+        setAiRouting(false);
+      }
+    },
+    [aiRouting, creatableBits, onClose, onOpenAiStudio, router, showToast]
+  );
+
   const items = useMemo<PaletteItem[]>(() => {
-    const q = query.trim();
+    const q = deferredQuery.trim();
     const qLower = q.toLowerCase();
     const list: PaletteItem[] = [];
 
     const parsedTaskTitle = canCreate ? parseQuickTaskCommand(q) : null;
 
-    // 1. Direct instant command: `/task ...` or `+ ...`
+    if (q.length >= 4) {
+      list.push({
+        id: "cmd-ai-router",
+        group: "دستیار هوشمند",
+        label: aiRouting ? "در حال تحلیل..." : `تحلیل و اجرا با AI: «${q}»`,
+        icon: Sparkles,
+        run: () => runAiCommand(q),
+      });
+    }
+
+    // 1. Direct `+ ...` or `/task ...` -> opens clean 4-option quick-task card
     if (canCreate && parsedTaskTitle) {
-      const defaultBitName = creatableBits[0]?.name ?? "بیت پیش‌فرض";
       list.push({
         id: "cmd-instant-create-task",
-        group: "اجرای فوری",
-        label: `ساخت فوری تسک: «${parsedTaskTitle}»`,
-        hint: `در ${defaultBitName} · Enter`,
+        group: "ساخت تسک",
+        label: `ساخت تسک «${parsedTaskTitle}» (تعیین بیت، رویداد و پیش‌نیاز)`,
+        hint: "Enter",
         icon: PlusCircle,
-        run: () => createQuickTask({ title: parsedTaskTitle }),
+        run: () => openQuickTaskForm(parsedTaskTitle),
         quickAction: {
-          label: "تنظیم جزئیات",
-          run: () => openQuickTaskForm(parsedTaskTitle),
+          label: "ثبت فوری بدون جزئیات",
+          run: () => createQuickTask({ title: parsedTaskTitle }),
         },
       });
     }
@@ -553,12 +654,13 @@ export function CommandPalette({
 
     return filtered;
   }, [
-    query,
+    deferredQuery,
     tasks,
     me,
     theme,
     canCreate,
     creatableBits,
+    aiRouting,
     onClose,
     onOpenAiStudio,
     router,
@@ -566,6 +668,7 @@ export function CommandPalette({
     switchAssociation,
     createQuickTask,
     openQuickTaskForm,
+    runAiCommand,
     completeTaskNow,
     createQuickInviteLink,
   ]);
@@ -601,7 +704,7 @@ export function CommandPalette({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/40"
           />
 
           {/* Bottom-Anchored Operational Command Bar */}
@@ -609,10 +712,10 @@ export function CommandPalette({
             role="dialog"
             aria-modal="true"
             aria-label="خط فرمان و عملیات سریع"
-            initial={{ opacity: 0, y: 18, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.97 }}
-            transition={{ type: "spring", stiffness: 450, damping: 32 }}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
             className="fixed bottom-20 left-1/2 -translate-x-1/2 z-10 w-[min(94vw,660px)] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
           >
             {mode === "quick-task" ? (
@@ -622,8 +725,11 @@ export function CommandPalette({
                   createQuickTask({
                     title: newTitle,
                     bitId: newBitId,
+                    tagId: newTagId,
                     priority: newPriority,
                     assigneeId: newAssigneeId || null,
+                    deadline: newDeadline,
+                    prereqId: newPrereqId,
                   });
                 }}
                 onKeyDown={(e) => {
@@ -661,7 +767,7 @@ export function CommandPalette({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     aria-label="انتخاب بیت"
                     value={newBitId}
@@ -676,16 +782,20 @@ export function CommandPalette({
                   </select>
 
                   <select
-                    aria-label="اولویت"
-                    value={newPriority}
-                    onChange={(e) =>
-                      setNewPriority(e.target.value as "low" | "normal" | "high")
-                    }
+                    aria-label="انتخاب رویداد"
+                    value={newTagId}
+                    onChange={(e) => {
+                      setNewTagId(e.target.value);
+                      setNewPrereqId("");
+                    }}
                     className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
                   >
-                    <option value="normal">اولویت: عادی</option>
-                    <option value="high">اولویت: فوری</option>
-                    <option value="low">اولویت: کم</option>
+                    <option value="">رویداد: بدون رویداد (تسک تکی)</option>
+                    {tags.map((tg) => (
+                      <option key={tg.id} value={tg.id}>
+                        رویداد: {tg.name}
+                      </option>
+                    ))}
                   </select>
 
                   <select
@@ -697,23 +807,52 @@ export function CommandPalette({
                     <option value="">مسئول: بدون مسئول</option>
                     {(me?.members ?? []).map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.fullName}
+                        مسئول: {m.fullName}
                       </option>
                     ))}
                   </select>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="اولویت"
+                      value={newPriority}
+                      onChange={(e) =>
+                        setNewPriority(e.target.value as "low" | "normal" | "high")
+                      }
+                      className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
+                    >
+                      <option value="normal">اولویت: عادی</option>
+                      <option value="high">اولویت: فوری</option>
+                      <option value="low">اولویت: کم</option>
+                    </select>
+
+                    <JalaliDatePicker
+                      value={newDeadline}
+                      onChange={setNewDeadline}
+                      compact
+                    />
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[11px] text-[var(--ink-muted)]">
-                    نکته: در خط فرمان با تایپ{" "}
-                    <code dir="ltr" className="font-mono text-[var(--ink-primary)]">
-                      + عنوان تسک
-                    </code>{" "}
-                    هم می‌توانید مستقیم تسک بسازید.
-                  </span>
+                <div>
+                  <SearchableTaskSelect
+                    ariaLabel="پیش‌نیاز تسک"
+                    placeholder="پیش‌نیاز (اختیاری): جستجو و انتخاب تسک..."
+                    value={newPrereqId}
+                    onChange={setNewPrereqId}
+                    tasks={tasks.filter((t) => {
+                      if (newTagId) {
+                        return t.tags?.some((tg) => tg.id === newTagId);
+                      }
+                      return !newBitId || t.bitId === newBitId;
+                    })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-end pt-1">
                   <Button type="submit" size="sm" loading={creatingTask}>
                     <Check className="h-3.5 w-3.5" />
-                    <span>ایجاد تسک</span>
+                    <span>ثبت تسک</span>
                   </Button>
                 </div>
               </form>

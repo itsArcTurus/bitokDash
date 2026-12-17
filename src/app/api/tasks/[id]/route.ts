@@ -38,6 +38,9 @@ export async function GET(
   });
   const task = all.find((t) => t.id === id);
   if (!task) return jsonErr("تسک یافت نشد.", 404);
+  if (!ctx.permissions.canViewTask(task, ctx.user.id)) {
+    return jsonErr("شما مجوز مشاهده این تسک را ندارید.", 403);
+  }
 
   const taskSubtasks = await db
     .select()
@@ -113,9 +116,13 @@ export async function PATCH(
   const parsed = PatchTaskSchema.safeParse(body);
   if (!parsed.success) return jsonErr("ورودی ویرایش معتبر نیست.", 400);
 
-  // طبق قوانین سامانه، واگذاری تسک‌های بدون مسئول و ویرایش فیلدهای تسک فقط در اختیار دبیر یا کوردینیتور بیت است
-  if (!ctx.permissions.canEditTask(existing, ctx.user.id)) {
-    return jsonErr("فقط دبیر انجمن یا کوردینیتور بیت مجاز به ویرایش یا واگذاری این تسک است.", 403);
+  const existingTaskTags = await db
+    .select({ id: taskTags.tagId })
+    .from(taskTags)
+    .where(eq(taskTags.taskId, id));
+
+  if (!ctx.permissions.canEditTask({ ...existing, tags: existingTaskTags }, ctx.user.id)) {
+    return jsonErr("فقط دبیر، کوردینیتور بیت یا منتور تیم مربوطه مجاز به ویرایش یا واگذاری این تسک است.", 403);
   }
 
   const now = new Date().toISOString();

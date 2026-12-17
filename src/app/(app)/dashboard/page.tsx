@@ -27,6 +27,11 @@ import { BottleneckChart } from "@/components/dashboard/bottleneck-chart";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
 import { ActivityHeatmap } from "@/components/dashboard/activity-heatmap";
 import { BitHealthCard, type BitHealthItem } from "@/components/dashboard/bit-health-card";
+import {
+  CrossBitNetwork,
+  type BitNetworkEdge,
+  type BitNetworkNode,
+} from "@/components/dashboard/cross-bit-network";
 import type { DrilldownFilter } from "@/components/dashboard/kpi-pulse-strip";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { toPersianDigits } from "@/lib/jalali";
@@ -79,6 +84,10 @@ interface DashboardResponse {
     total: number;
   }>;
   bitHealth: BitHealthItem[];
+  bitNetwork?: {
+    nodes: BitNetworkNode[];
+    edges: BitNetworkEdge[];
+  };
   workload: {
     scope: "association" | "bits";
     rows: MemberWorkloadRow[];
@@ -332,6 +341,19 @@ export default function LivingDashboardPage() {
           </button>
         ))}
       </motion.section>
+
+      {/* Cross-Bit Network & One-Glance Bit Load */}
+      {data.bitNetwork && data.bitNetwork.nodes.length > 0 && (
+        <motion.section
+          {...cardMotion(1.5)}
+          className={cardSurfaceClass}
+        >
+          <CrossBitNetwork
+            nodes={data.bitNetwork.nodes}
+            edges={data.bitNetwork.edges}
+          />
+        </motion.section>
+      )}
 
       {/* Row 2 (Highest Operational Urgency): Bottlenecks + Event Critical Path */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

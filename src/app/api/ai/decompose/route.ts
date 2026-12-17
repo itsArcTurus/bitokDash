@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { aiSettings, bits, tags } from "@/db/schema";
+import { aiSettings, bits, tags, tasks } from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 import { decomposeGoalToTasks } from "@/lib/ai-decomposer";
 
@@ -51,15 +51,30 @@ export async function POST(req: Request) {
     tagName = t?.name;
   }
 
-  const [savedAi] = await db
-    .select()
-    .from(aiSettings)
-    .where(eq(aiSettings.associationId, ctx.association.id));
+  const [assocBits, existingTasksRows, savedAi] = await Promise.all([
+    db
+      .select({ id: bits.id, name: bits.name, description: bits.description })
+      .from(bits)
+      .where(eq(bits.associationId, ctx.association.id)),
+    db
+      .select({ title: tasks.title })
+      .from(tasks)
+      .where(and(eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt))),
+    db
+      .select()
+      .from(aiSettings)
+      .where(eq(aiSettings.associationId, ctx.association.id))
+      .then((r) => r[0] ?? null),
+  ]);
 
   const result = await decomposeGoalToTasks({
     goal: parsed.data.goal,
     bitName: bit.name,
     bitDescription: bit.description,
+    associationName: ctx.association.name,
+    associationDescription: ctx.association.description,
+    allBits: assocBits,
+    existingTaskTitles: existingTasksRows.map((t) => t.title),
     eventTagName: tagName,
     targetDeadline: parsed.data.targetDeadline ?? undefined,
     configOverride: savedAi?.apiKey

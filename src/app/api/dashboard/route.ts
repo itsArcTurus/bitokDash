@@ -152,7 +152,7 @@ export async function GET(req: Request) {
           ? "mentor"
           : "association_member";
 
-  const [allTasks, assocBits, assocTags] = await Promise.all([
+  const [rawAllTasks, assocBits, assocTags] = await Promise.all([
     getHydratedTasks({
       associationId: ctx.association.id,
       termId: ctx.activeTerm?.id,
@@ -160,6 +160,14 @@ export async function GET(req: Request) {
     db.select().from(bits).where(eq(bits.associationId, ctx.association.id)),
     db.select().from(tags).where(eq(tags.associationId, ctx.association.id)),
   ]);
+
+  const visibleTasks = rawAllTasks.filter((t) =>
+    ctx.permissions.canViewTask(t, ctx.user.id)
+  );
+  // اعضای حلقه اصلی (دبیر، کوردینیتور، عضو حلقه اصلی) نمودارهای وضع کلی انجمن را می‌بینند
+  const allTasks = ctx.permissions.canViewAssociationOverview
+    ? rawAllTasks
+    : visibleTasks;
 
   // 1. KPIs (exact same fields as /api/analytics/overview)
   const openTasks = allTasks.filter(
@@ -195,10 +203,8 @@ export async function GET(req: Request) {
   const coordBitSet = new Set(ctx.permissions.coordinatedBitIds);
   const scopedTasks =
     roleView === "coordinator"
-      ? allTasks.filter((t) => coordBitSet.has(t.bitId))
-      : roleView === "bit_member"
-        ? allTasks.filter((t) => t.assigneeId === ctx.user.id)
-        : allTasks;
+      ? visibleTasks.filter((t) => coordBitSet.has(t.bitId))
+      : visibleTasks;
 
   const scopedBits =
     roleView === "coordinator"
@@ -471,7 +477,11 @@ export async function GET(req: Request) {
     }
   }
 
-  // 8. Bit Health
+  // 8. Bit Health & Cross-Bit Network
+  const nowMs = Date.now();
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const taskByIdMap = new Map(allTasks.map((t) => [t.id, t]));
+
   const bitHealth = assocBits.map((b) => {
     const bt = allTasks.filter((t) => t.bitId === b.id);
     const bDone = bt.filter((t) => t.status === "completed").length;
@@ -484,6 +494,12 @@ export async function GET(req: Request) {
     );
     const bOverdue = bOpen.filter((t) => t.relativeDeadline.isOverdue).length;
     const bBlocked = bt.filter((t) => t.status === "blocked").length;
+    const bUnassigned = bOpen.filter((t) => !t.assigneeId).length;
+    const bUpcoming7Days = bOpen.filter((t) => {
+      if (!t.deadline) return false;
+      const ms = new Date(t.deadline).getTime();
+      return ms >= nowMs && ms <= nowMs + sevenDaysMs;
+    }).length;
     const denom = bt.length - bCancel;
     return {
       bitId: b.id,
@@ -495,9 +511,99 @@ export async function GET(req: Request) {
       completed: bDone,
       overdue: bOverdue,
       blocked: bBlocked,
+      unassigned: bUnassigned,
+      upcoming7Days: bUpcoming7Days,
       progress: denom <= 0 ? 0 : Math.round((bDone / denom) * 100),
     };
   });
+
+  // Cross-bit dependency & shared-project edges
+  const edgeAcc = new Map<
+    string,
+    {
+      fromBitId: string;
+      toBitId: string;
+      depCount: number;
+      blockedCount: number;
+      sharedProjectCount: number;
+      sampleTitles: string[];
+    }
+  >();
+
+  const ensureEdge = (fromBitId: string, toBitId: string) => {
+    const key = `${fromBitId}::${toBitId}`;
+    let entry = edgeAcc.get(key);
+    if (!entry) {
+      entry = {
+        fromBitId,
+        toBitId,
+        depCount: 0,
+        blockedCount: 0,
+        sharedProjectCount: 0,
+        sampleTitles: [],
+      };
+      edgeAcc.set(key, entry);
+    }
+    return entry;
+  };
+
+  for (const t of allTasks) {
+    if (t.status === "completed" || t.status === "cancelled") continue;
+    const prereqIds = new Set<string>(t.dependsOnTaskIds);
+    if (t.blockedByTaskId) prereqIds.add(t.blockedByTaskId);
+
+    for (const pid of prereqIds) {
+      const prereq = taskByIdMap.get(pid);
+      if (!prereq || prereq.bitId === t.bitId) continue;
+      const edge = ensureEdge(t.bitId, prereq.bitId);
+      edge.depCount += 1;
+      if (t.status === "blocked") edge.blockedCount += 1;
+      if (edge.sampleTitles.length < 3 && !edge.sampleTitles.includes(t.title)) {
+        edge.sampleTitles.push(t.title);
+      }
+    }
+  }
+
+  // Also capture shared multi-bit projects (tags) so cross-bit collaboration is visible
+  const tagBitIds = new Map<string, Set<string>>();
+  for (const t of allTasks) {
+    if (t.status === "cancelled") continue;
+    for (const tg of t.tags) {
+      if (!tagBitIds.has(tg.id)) tagBitIds.set(tg.id, new Set());
+      tagBitIds.get(tg.id)!.add(t.bitId);
+    }
+  }
+  for (const [, bitSet] of tagBitIds) {
+    const arr = Array.from(bitSet);
+    if (arr.length < 2) continue;
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        const edge = ensureEdge(arr[i], arr[j]);
+        edge.sharedProjectCount += 1;
+      }
+    }
+  }
+
+  const bitNameMap = new Map(assocBits.map((b) => [b.id, b.name]));
+  const bitNetwork = {
+    nodes: bitHealth.map((bh) => ({
+      id: bh.bitId,
+      name: bh.name,
+      slug: bh.slug,
+      color: bh.color,
+      open: bh.open,
+      overdue: bh.overdue,
+      blocked: bh.blocked,
+      unassigned: bh.unassigned,
+      upcoming7Days: bh.upcoming7Days,
+      progress: bh.progress,
+    })),
+    edges: Array.from(edgeAcc.values()).map((e) => ({
+      ...e,
+      fromBitName: bitNameMap.get(e.fromBitId) ?? "بیت",
+      toBitName: bitNameMap.get(e.toBitId) ?? "بیت",
+    })),
+  };
 
   // 9. Manager-only Workload (strictly gated)
   let workload: {
@@ -571,6 +677,7 @@ export async function GET(req: Request) {
     events,
     heatmap: Array.from(heatmapMap.values()),
     bitHealth,
+    bitNetwork,
     workload,
   });
 }

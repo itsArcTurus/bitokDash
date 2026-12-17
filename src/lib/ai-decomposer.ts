@@ -5,6 +5,7 @@ export interface ProposedTask {
   tempId: string;
   title: string;
   description: string;
+  suggestedBitName?: string | null;
   priority: TaskPriority;
   relativeDaysFromNow: number;
   dependsOnTempId: string | null;
@@ -23,6 +24,7 @@ const ProposedTaskSchema = z.object({
   tempId: z.coerce.string().min(1),
   title: z.string().trim().min(2),
   description: z.string().optional().default(""),
+  suggestedBitName: z.string().nullable().optional().default(null),
   priority: z.enum(["low", "normal", "high"]).catch("normal"),
   relativeDaysFromNow: z.coerce
     .number()
@@ -299,34 +301,71 @@ export async function decomposeGoalToTasks(input: {
   goal: string;
   bitName: string;
   bitDescription?: string;
+  associationName?: string;
+  associationDescription?: string;
+  allBits?: Array<{ id: string; name: string; description: string }>;
+  existingTaskTitles?: string[];
   eventTagName?: string;
   targetDeadline?: string;
   existingMembers?: string[];
   configOverride?: AiConfigOverride;
 }): Promise<DecomposeResult> {
-  const systemPrompt = `تو یک مدیر فنی و برنامه‌ریز اجرایی حرفه‌ای برای انجمن‌های علمی دانشجویی (سامانه بیتوک) هستی.
-کاربر یک هدف کلی یا مسئله به تو می‌دهد و تو باید آن را به ۴ تا ۷ تسک عملیاتی، شفاف، بدون بوروکراسی و کاملاً به زبان فارسی تبدیل کنی.
-قوانین خروجی JSON:
-- فقط JSON خالص برگردان با ساختار دقیق:
+  const bitsContext =
+    input.allBits && input.allBits.length > 0
+      ? input.allBits
+          .map(
+            (b) =>
+              `- ${b.name}${b.description ? `: ${b.description}` : ""}`
+          )
+          .join("\n")
+      : `- ${input.bitName}${input.bitDescription ? `: ${input.bitDescription}` : ""}`;
+
+  const existingContext =
+    input.existingTaskTitles && input.existingTaskTitles.length > 0
+      ? `\nتسک‌های از قبل موجود (به هیچ وجه تسک تکراری یا هم‌معنی این‌ها نساز):\n${input.existingTaskTitles
+          .slice(0, 25)
+          .map((t) => `- ${t}`)
+          .join("\n")}`
+      : "";
+
+  const systemPrompt = `تو یک دستیار هوشمند و برنامه‌ریز اجرایی دقیق برای «${input.associationName || "انجمن علمی دانشجویی"}» در سامانه مدیریت کار «بیتوک» هستی.
+${input.associationDescription ? `درباره انجمن: ${input.associationDescription}\n` : ""}
+ساختار سازمانی و سلسله‌مراتب مسئولیت‌ها در این سامانه:
+- دبیر انجمن و حلقه اصلی: نظارت کلان، اخذ مجوزها و هماهنگی بین بیت‌ها.
+- کوردینیتور بیت: مدیر اجرایی یک بیت تخصصی که تسک‌های همان بیت را تعریف و به اعضا واگذار می‌کند.
+- منتور زیربخش: راهنما و ناظر تخصصی روی یک رویداد/تگ که کیفیت خروجی را بررسی می‌کند.
+- عضو بیت و عضو عادی: اجرای دقیق تسک‌های مشخص و قابل تحویل.
+
+بیت‌ها (تیم‌های تخصصی) فعال در این انجمن و شرح وظایف آن‌ها:
+${bitsContext}
+
+قوانین بسیار مهم برای خروجی:
+1. هدف کاربر را دقیق به ۴ تا ۷ تسک کاملاً عملیاتی، متمایز، غیرتکراری و مرتبط با ساختار واقعی این انجمن بشکن.
+2. برای هر تسک، بر اساس نوع کار (مثلاً طراحی پوستر/رسانه یا توسعه فنی یا هماهنگی اجرایی)، مناسب‌ترین بیت را از فهرست بیت‌های بالا در فیلد "suggestedBitName" قرار بده (اگر مربوط به همین بیت اصلی است نام همین بیت را بگذار).
+3. از ساختن تسک‌های مبهم یا تکراری یا غیرمرتبط با فعالیت دانشجویی خودداری کن.
+4. اگر ددلاین هدف نهایی مشخص شده، "relativeDaysFromNow" را طوری تنظیم کن که تسک‌های پیش‌نیاز زودتر و همه کارها قبل از تاریخ هدف تمام شوند.
+5. فقط JSON خالص برگردان با ساختار دقیق:
 {
-  "summary": "یک جمله کوتاه فارسی درباره منطق این برنامه‌ریزی",
+  "summary": "یک جمله کوتاه فارسی درباره منطق این برنامه‌ریزی و همکاری بیت‌ها",
   "tasks": [
     {
       "tempId": "t1",
-      "title": "عنوان کوتاه و واضح تسک",
-      "description": "توضیح کاربردی ۱ تا ۲ خطی",
+      "title": "عنوان کوتاه، دقیق و عملیاتی تسک",
+      "description": "توضیح کاربردی ۱ تا ۲ خطی درباره خروجی مورد انتظار",
+      "suggestedBitName": "نام دقیق یکی از بیت‌های انجمن",
       "priority": "high" | "normal" | "low",
-      "relativeDaysFromNow": عدد صحیح بین 1 تا 45,
+      "relativeDaysFromNow": عدد صحیح بین 1 تا 60,
       "dependsOnTempId": null یا tempId یکی از تسک‌های قبلی اگر پیش‌نیاز مستقیم است,
       "subtasks": ["زیرتسک ۱", "زیرتسک ۲"]
     }
   ]
 }`;
 
-  const userPrompt = `بیت مسئول: ${input.bitName}${input.bitDescription ? ` (${input.bitDescription})` : ""}
-${input.eventTagName ? `تگ رویداد: ${input.eventTagName}` : ""}
-${input.targetDeadline ? `ددلاین هدف نهایی: ${input.targetDeadline}` : ""}
-هدف یا مسئله:
+  const userPrompt = `بیت شروع‌کننده / اصلی: ${input.bitName}${input.bitDescription ? ` (${input.bitDescription})` : ""}
+${input.eventTagName ? `عنوان رویداد / پروژه: ${input.eventTagName}` : ""}
+${input.targetDeadline ? `تاریخ هدف نهایی (ددلاین رویداد): ${input.targetDeadline}` : ""}${existingContext}
+
+توضیح و هدف کاربر:
 ${input.goal}`;
 
   const override = input.configOverride;

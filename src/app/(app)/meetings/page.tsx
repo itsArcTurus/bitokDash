@@ -75,8 +75,9 @@ const RSVP_META: Record<
 };
 
 const AUDIENCE_LABELS: Record<string, string> = {
-  association: "عمومی انجمن",
-  bit: "جلسه بیت",
+  association: "کل اعضای انجمن",
+  core_circle: "حلقه اصلی",
+  bit: "اعضای بیت",
   custom: "مدعوین منتخب",
 };
 

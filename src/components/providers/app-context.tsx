@@ -18,7 +18,7 @@ export interface AppMember {
   username: string;
   fullName: string;
   avatarColor: string;
-  associationRole: "secretary" | "member";
+  associationRole: "secretary" | "core_member" | "member";
   joinedAt?: string;
   bitRoles: Array<{ bitId: string; role: "coordinator" | "member" | "mentor" }>;
 }
@@ -36,7 +36,7 @@ export interface AppAssociation {
   slug: string;
   name: string;
   description: string;
-  role: "secretary" | "member";
+  role: "secretary" | "core_member" | "member";
 }
 
 export interface AppMeContext {
@@ -60,14 +60,18 @@ export interface AppMeContext {
   };
   unreadMessagesCount: number;
   permissions: {
-    associationRole: "secretary" | "member";
+    associationRole: "secretary" | "core_member" | "member";
     isSecretary: boolean;
+    isCoreCircle?: boolean;
     isAssociationMember?: boolean;
     coordinatedBitIds: string[];
     memberBitIds: string[];
     mentorBitIds: string[];
+    mentorTagIds?: string[];
+    coreCircleUserIds?: string[];
     canViewAssociationOverview?: boolean;
     canViewAllTasks?: boolean;
+    canViewMeetings?: boolean;
     canManageBits: boolean;
     canManageTerms: boolean;
     canManageInvites: boolean;

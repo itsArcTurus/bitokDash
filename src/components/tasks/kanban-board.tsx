@@ -90,9 +90,7 @@ export function KanbanBoard({
     ) {
       return true;
     }
-    return (
-      me.permissions.memberBitIds.includes(t.bitId) && t.assigneeId === me.user.id
-    );
+    return t.assigneeId === me.user.id;
   };
 
   const handleDragEnd = (event: DragEndEvent) => {

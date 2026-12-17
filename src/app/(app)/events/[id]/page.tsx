@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { motion } from "motion/react";
@@ -8,15 +8,11 @@ import {
   Activity,
   AlertOctagon,
   AlertTriangle,
-  ArrowLeft,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   GitBranch,
-  Link2,
   ListChecks,
-  Plus,
-  X,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { CriticalPathGraph } from "@/components/events/critical-path-graph";
@@ -79,10 +75,6 @@ export default function EventCriticalPathPage() {
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
 
-  const [prereqId, setPrereqId] = useState("");
-  const [dependentId, setDependentId] = useState("");
-  const [mutatingEdge, setMutatingEdge] = useState(false);
-
   const ignoreNextSyncRef = useRef(false);
 
   const loadData = useCallback(async () => {
@@ -129,53 +121,30 @@ export default function EventCriticalPathPage() {
       (me?.permissions.coordinatedBitIds.length ?? 0) > 0
   );
 
-  const taskTitleMap = useMemo(() => {
-    const map = new Map<string, string>();
-    if (!data) return map;
-    for (const n of data.analysis.nodes) map.set(n.id, n.title);
-    for (const t of data.availableTasks) {
-      if (!map.has(t.id)) map.set(t.id, t.title);
-    }
-    return map;
-  }, [data]);
-
-  const handleAddDependency = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!eventId || !prereqId || !dependentId) {
-      showToast("لطفاً هر دو تسک پیش‌نیاز و وابسته را انتخاب کنید.", "error");
+  const handleAddDependencyDirect = async (
+    dependsOnTaskId: string,
+    taskId: string
+  ) => {
+    if (!eventId) return;
+    const res = await fetch(`/api/events/${eventId}/dependencies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskId,
+        dependsOnTaskId,
+        action: "add",
+        termId: selectedTermId,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      showToast(payload.error || "خطا در ثبت پیش‌نیاز.", "error");
       return;
     }
-    if (prereqId === dependentId) {
-      showToast("تسک نمی‌تواند به خودش وابسته باشد.", "error");
-      return;
-    }
-
-    setMutatingEdge(true);
-    try {
-      const res = await fetch(`/api/events/${eventId}/dependencies`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taskId: dependentId,
-          dependsOnTaskId: prereqId,
-          action: "add",
-          termId: selectedTermId,
-        }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        showToast(payload.error || "خطا در افزودن وابستگی.", "error");
-        return;
-      }
-      setData(payload);
-      setPrereqId("");
-      setDependentId("");
-      showToast("وابستگی با موفقیت به مسیر بحرانی اضافه شد.", "success");
-      ignoreNextSyncRef.current = true;
-      window.dispatchEvent(new Event("bitok:data-changed"));
-    } finally {
-      setMutatingEdge(false);
-    }
+    setData(payload);
+    showToast("پیش‌نیاز ثبت شد.", "success");
+    ignoreNextSyncRef.current = true;
+    window.dispatchEvent(new Event("bitok:data-changed"));
   };
 
   const handleRemoveDependency = async (
@@ -183,30 +152,25 @@ export default function EventCriticalPathPage() {
     taskId: string
   ) => {
     if (!eventId) return;
-    setMutatingEdge(true);
-    try {
-      const res = await fetch(`/api/events/${eventId}/dependencies`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taskId,
-          dependsOnTaskId,
-          action: "remove",
-          termId: selectedTermId,
-        }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        showToast(payload.error || "خطا در حذف وابستگی.", "error");
-        return;
-      }
-      setData(payload);
-      showToast("وابستگی حذف شد و سلامت رویداد به‌روز گردید.", "info");
-      ignoreNextSyncRef.current = true;
-      window.dispatchEvent(new Event("bitok:data-changed"));
-    } finally {
-      setMutatingEdge(false);
+    const res = await fetch(`/api/events/${eventId}/dependencies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskId,
+        dependsOnTaskId,
+        action: "remove",
+        termId: selectedTermId,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      showToast(payload.error || "خطا در حذف وابستگی.", "error");
+      return;
     }
+    setData(payload);
+    showToast("پیش‌نیاز حذف شد.", "info");
+    ignoreNextSyncRef.current = true;
+    window.dispatchEvent(new Event("bitok:data-changed"));
   };
 
   if (loading) {
@@ -248,7 +212,7 @@ export default function EventCriticalPathPage() {
     );
   }
 
-  const { analysis, archifyWorkflow, availableTasks } = data;
+  const { analysis, archifyWorkflow } = data;
   const { event, stats } = analysis;
   const healthMeta = HEALTH_PILL_META[analysis.healthStatus];
 
@@ -463,141 +427,11 @@ export default function EventCriticalPathPage() {
         analysis={analysis}
         archifyWorkflow={archifyWorkflow}
         onOpenTask={setFocusedTaskId}
+        canManageDeps={isManager}
+        availableTasks={data.availableTasks}
+        onAddDependency={handleAddDependencyDirect}
+        onRemoveDependency={handleRemoveDependency}
       />
-
-      {/* Interactive Dependency Builder (Manager-only: Secretary or Coordinator) */}
-      {isManager && (
-        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                مدیریت زنجیره وابستگی تسک‌ها
-              </h2>
-            </div>
-            <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-              {toPersianDigits(analysis.edges.length)} وابستگی فعال در این رویداد
-            </span>
-          </div>
-
-          <form
-            onSubmit={handleAddDependency}
-            className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5"
-          >
-            <div className="md:col-span-5">
-              <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                تسک پیش‌نیاز (باید ابتدا انجام شود)
-              </label>
-              <select
-                value={prereqId}
-                onChange={(e) => setPrereqId(e.target.value)}
-                disabled={availableTasks.length < 2 || mutatingEdge}
-                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
-              >
-                <option value="">انتخاب تسک پیش‌نیاز...</option>
-                {availableTasks
-                  .filter((t) => t.id !== dependentId)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.bitName}] {t.title}
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div className="hidden md:flex md:col-span-1 items-center justify-center h-9 text-[var(--ink-muted)]">
-              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
-            </div>
-
-            <div className="md:col-span-4">
-              <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
-                تسک وابسته (پس از پیش‌نیاز)
-              </label>
-              <select
-                value={dependentId}
-                onChange={(e) => setDependentId(e.target.value)}
-                disabled={availableTasks.length < 2 || mutatingEdge}
-                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
-              >
-                <option value="">انتخاب تسک وابسته...</option>
-                {availableTasks
-                  .filter((t) => t.id !== prereqId)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.bitName}] {t.title}
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-2">
-              <Button
-                type="submit"
-                size="md"
-                loading={mutatingEdge}
-                disabled={!prereqId || !dependentId}
-                className="w-full"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>افزودن وابستگی</span>
-              </Button>
-            </div>
-          </form>
-
-          {analysis.edges.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {analysis.edges.map((edge) => {
-                const fromTitle = taskTitleMap.get(edge.from) ?? edge.from;
-                const toTitle = taskTitleMap.get(edge.to) ?? edge.to;
-                return (
-                  <div
-                    key={edge.id}
-                    className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${
-                      edge.isCritical
-                        ? "border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--ink-primary)]"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setFocusedTaskId(edge.from)}
-                      className="font-medium truncate max-w-[150px] hover:text-[var(--accent)] cursor-pointer"
-                      title={fromTitle}
-                    >
-                      {fromTitle}
-                    </button>
-                    <ArrowLeft
-                      className="h-3 w-3 shrink-0 text-[var(--ink-muted)]"
-                      strokeWidth={1.75}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFocusedTaskId(edge.to)}
-                      className="font-medium truncate max-w-[150px] hover:text-[var(--accent)] cursor-pointer"
-                      title={toTitle}
-                    >
-                      {toTitle}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={mutatingEdge}
-                      onClick={() => handleRemoveDependency(edge.from, edge.to)}
-                      aria-label={`حذف وابستگی ${fromTitle} به ${toTitle}`}
-                      className="rounded-full p-0.5 text-[var(--ink-muted)] hover:bg-rose-500/15 hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <X className="h-3 w-3" strokeWidth={2} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-xs text-[var(--ink-muted)]">
-              هنوز هیچ وابستگی بین تسک‌های این رویداد تعریف نشده است؛ از فرم بالا پیش‌نیازها را متصل کنید.
-            </p>
-          )}
-        </section>
-      )}
 
       <TaskDetailDrawer
         taskId={focusedTaskId}

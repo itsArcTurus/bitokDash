@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SearchableTaskSelect } from "@/components/ui/searchable-task-select";
 import { PRIORITY_META, TASK_STATUS_META } from "@/lib/constants";
 import type {
   CriticalPathEdge,
@@ -765,10 +766,18 @@ export function CriticalPathGraph({
   analysis,
   archifyWorkflow,
   onOpenTask,
+  canManageDeps = false,
+  availableTasks = [],
+  onAddDependency,
+  onRemoveDependency,
 }: {
   analysis: EventCriticalPathResult;
   archifyWorkflow: Record<string, unknown>;
   onOpenTask: (taskId: string) => void;
+  canManageDeps?: boolean;
+  availableTasks?: Array<{ id: string; title: string; bitName: string }>;
+  onAddDependency?: (fromTaskId: string, toTaskId: string) => Promise<void>;
+  onRemoveDependency?: (fromTaskId: string, toTaskId: string) => Promise<void>;
 }) {
   const uid = useId().replace(/:/g, "");
   const prefersReducedMotion = useReducedMotion();
@@ -779,6 +788,8 @@ export function CriticalPathGraph({
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [newPrereqForSelected, setNewPrereqForSelected] = useState("");
+  const [depBusy, setDepBusy] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
@@ -1509,10 +1520,9 @@ export function CriticalPathGraph({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-5 border-t border-dashed border-[var(--border-strong)]" />
-              <span>مسیر دارای شناوری</span>
+              <span>کارهای قابل انعطاف</span>
             </span>
           </div>
-          <span>برای جابه‌جایی صفحه را بکشید و برای جزئیات روی هر گره کلیک کنید.</span>
         </div>
       </div>
 
@@ -1537,11 +1547,11 @@ export function CriticalPathGraph({
                 </Badge>
                 {selectedNode.isCritical ? (
                   <Badge className="bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]">
-                    گره مسیر بحرانی
+                    مسیر اصلی رویداد
                   </Badge>
                 ) : (
                   <Badge className="bg-[var(--bg-recessed)] border-[var(--border-hairline)] text-[var(--ink-muted)]">
-                    دارای شناوری
+                    قابل انعطاف
                   </Badge>
                 )}
               </div>
@@ -1596,35 +1606,6 @@ export function CriticalPathGraph({
             </div>
           </div>
 
-          {/* Critical Path Diagnostics Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-              <div className="text-[11px] text-[var(--ink-muted)]">بازه زمانی (ES ← EF)</div>
-              <div className="mt-1 text-sm font-bold text-[var(--ink-primary)]">
-                روز {toPersianDigits(selectedNode.earliestStart)} تا{" "}
-                {toPersianDigits(selectedNode.earliestFinish)}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-              <div className="text-[11px] text-[var(--ink-muted)]">شناوری (Slack)</div>
-              <div className="mt-1 text-sm font-bold text-[var(--ink-primary)]">
-                شناوری: {toPersianDigits(selectedNode.slack)} روز
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-              <div className="text-[11px] text-[var(--ink-muted)]">وزن زمانی گره</div>
-              <div className="mt-1 text-sm font-bold text-[var(--ink-primary)]">
-                {toPersianDigits(selectedNode.durationDays)} روز
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-              <div className="text-[11px] text-[var(--ink-muted)]">مرحله در گراف</div>
-              <div className="mt-1 text-sm font-bold text-[var(--ink-primary)]">
-                مرحله {toPersianDigits(selectedNode.stage + 1)}
-              </div>
-            </div>
-          </div>
-
           {/* Blocker / Pause Reason */}
           {(selectedNode.blockReason || selectedNode.pauseReason) && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200">
@@ -1640,15 +1621,15 @@ export function CriticalPathGraph({
             </div>
           )}
 
-          {/* Prerequisites & Dependents Navigation Chips */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-            <div>
-              <div className="text-[11px] font-semibold text-[var(--ink-muted)] mb-2">
-                پیش‌نیازها ({toPersianDigits(selectedNode.prerequisites.length)})
+          {/* Prerequisites & Dependents Navigation + Inline Editing */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1 border-t border-[var(--border-hairline)]">
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                منتظرِ کدام کارهاست؟ (پیش‌نیازها)
               </div>
               {selectedNode.prerequisites.length === 0 ? (
                 <div className="text-xs text-[var(--ink-subtle)]">
-                  بدون پیش‌نیاز (نقطه شروع)
+                  بدون پیش‌نیاز — همین الان می‌تواند انجام شود
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
@@ -1656,36 +1637,96 @@ export function CriticalPathGraph({
                     const pNode = nodeMap.get(pid);
                     if (!pNode) return null;
                     return (
-                      <button
+                      <div
                         key={pid}
-                        type="button"
-                        onClick={() => setSelectedNodeId(pid)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
                       >
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{
-                            backgroundColor:
-                              TASK_STATUS_META[pNode.status].dotColor,
-                          }}
-                        />
-                        <span className="truncate max-w-[180px]">
-                          {pNode.title}
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedNodeId(pid)}
+                          className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{
+                              backgroundColor:
+                                TASK_STATUS_META[pNode.status].dotColor,
+                            }}
+                          />
+                          <span className="truncate max-w-[160px]">
+                            {pNode.title}
+                          </span>
+                        </button>
+                        {canManageDeps && onRemoveDependency && (
+                          <button
+                            type="button"
+                            disabled={depBusy}
+                            onClick={async () => {
+                              setDepBusy(true);
+                              try {
+                                await onRemoveDependency(pid, selectedNode.id);
+                              } finally {
+                                setDepBusy(false);
+                              }
+                            }}
+                            title="حذف این پیش‌نیاز"
+                            className="rounded-full p-0.5 text-[var(--ink-muted)] hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
               )}
+
+              {canManageDeps && onAddDependency && (
+                <div className="flex items-center gap-2 pt-1">
+                  <div className="flex-1 min-w-0">
+                    <SearchableTaskSelect
+                      ariaLabel="افزودن پیش‌نیاز برای این تسک"
+                      placeholder="+ جستجو و انتخاب پیش‌نیاز..."
+                      compact
+                      disabled={depBusy}
+                      value={newPrereqForSelected}
+                      onChange={setNewPrereqForSelected}
+                      tasks={availableTasks}
+                      excludeIds={[selectedNode.id, ...selectedNode.prerequisites]}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!newPrereqForSelected || depBusy}
+                    onClick={async () => {
+                      if (!newPrereqForSelected) return;
+                      setDepBusy(true);
+                      try {
+                        await onAddDependency(
+                          newPrereqForSelected,
+                          selectedNode.id
+                        );
+                        setNewPrereqForSelected("");
+                      } finally {
+                        setDepBusy(false);
+                      }
+                    }}
+                  >
+                    ثبت
+                  </Button>
+                </div>
+              )}
             </div>
 
-            <div>
-              <div className="text-[11px] font-semibold text-[var(--ink-muted)] mb-2">
-                وابسته‌ها ({toPersianDigits(selectedNode.dependents.length)})
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-[var(--ink-primary)]">
+                چه کارهایی منتظرِ این تسک هستند؟
               </div>
               {selectedNode.dependents.length === 0 ? (
                 <div className="text-xs text-[var(--ink-subtle)]">
-                  تسکی به این مرحله وابسته نیست
+                  کار دیگری منتظر این مرحله نیست
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
@@ -1717,22 +1758,17 @@ export function CriticalPathGraph({
             </div>
           </div>
         </div>
-      ) : (
-        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs text-[var(--ink-muted)] flex items-center justify-between gap-2">
-          <span>
-            روی هر تسک در گراف کلیک کنید تا شناسنامه مسیر بحرانی (ES/EF، شناوری و زنجیره وابستگی) باز شود.
-          </span>
-          {analysis.nextCriticalTask && (
-            <button
-              type="button"
-              onClick={() => setSelectedNodeId(analysis.nextCriticalTask!.id)}
-              className="text-xs font-semibold text-[var(--accent)] hover:underline shrink-0 cursor-pointer"
-            >
-              انتخاب گلوگاه بعدی: {analysis.nextCriticalTask.title}
-            </button>
-          )}
+      ) : analysis.nextCriticalTask ? (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setSelectedNodeId(analysis.nextCriticalTask!.id)}
+            className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            گلوگاه بعدی: {analysis.nextCriticalTask.title}
+          </button>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

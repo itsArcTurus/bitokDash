@@ -104,10 +104,11 @@ export async function GET(req: Request) {
     ? "secretary"
     : ctx.permissions.coordinatedBitIds.length > 0
       ? "coordinator"
-      : ctx.permissions.memberBitIds.length > 0
-        ? "bit_member"
-        : ctx.permissions.mentorBitIds.length > 0
-          ? "mentor"
+      : ctx.permissions.mentorTagIds.length > 0 ||
+          ctx.permissions.mentorBitIds.length > 0
+        ? "mentor"
+        : ctx.permissions.memberBitIds.length > 0
+          ? "bit_member"
           : "association_member";
 
   const [allTasks, assocBits, assocTags, rawMeetings, allUsers] =
@@ -142,8 +143,10 @@ export async function GET(req: Request) {
     ...ctx.permissions.mentorBitIds,
   ]);
 
-  // 1. Today Tasks (role-scoped, max 10)
-  const openTasks = allTasks.filter((t) => isOpenStatus(t.status));
+  const visibleTasks = allTasks.filter((t) =>
+    ctx.permissions.canViewTask(t, ctx.user.id)
+  );
+  const openTasks = visibleTasks.filter((t) => isOpenStatus(t.status));
   const isUrgent = (t: HydratedTask) =>
     t.status === "pause_requested" ||
     t.blockingCleared ||
@@ -416,9 +419,134 @@ export async function GET(req: Request) {
     };
   }
 
+  // 1b. Attention Tasks ("نیازمند توجه"): unassigned in coordinated bits, cross-bit tasks, or pause_requested/blocked
+  const attentionTasks = visibleTasks
+    .filter((t) => {
+      if (t.status === "completed" || t.status === "cancelled") return false;
+      const isUnassignedForMe =
+        t.assigneeId === null &&
+        (ctx.permissions.isSecretary || coordBitSet.has(t.bitId));
+      const needsDecision =
+        t.status === "pause_requested" || t.status === "blocked";
+      const isNewCrossBit =
+        t.creatorId !== ctx.user.id &&
+        Date.now() - new Date(t.createdAt).getTime() <= 48 * 60 * 60 * 1000 &&
+        (coordBitSet.has(t.bitId) || t.assigneeId === ctx.user.id);
+      return isUnassignedForMe || needsDecision || isNewCrossBit;
+    })
+    .sort(
+      (a, b) =>
+        scoreTaskUrgency(b, todayKey, ctx.user.id) -
+        scoreTaskUrgency(a, todayKey, ctx.user.id)
+    )
+    .slice(0, 6)
+    .map((t) => ({
+      ...t,
+      attentionReason:
+        t.assigneeId === null
+          ? ("نیازمند تعیین مسئول / منتور" as const)
+          : t.status === "pause_requested"
+            ? ("درخواست وقفه / تصمیم" as const)
+            : t.status === "blocked"
+              ? ("متوقف‌شده" as const)
+              : ("تسک جدید مرتبط با بیت شما" as const),
+    }));
+
+  // 5. Mentor Guidance & Team Awareness Panel (Part 8 of Mentor Spec)
+  const mentorTagSet = new Set(ctx.permissions.mentorTagIds);
+  let mentorPanel: {
+    subSectionNames: string[];
+    totalActive: number;
+    attentionTasks: Array<
+      HydratedTask & {
+        mentorReason: "عقب‌افتاده" | "متوقف" | "در انتظار بررسی" | "بدون آپدیت";
+      }
+    >;
+    memberAwareness: Array<{
+      userId: string;
+      fullName: string;
+      activeCount: number;
+      overdueCount: number;
+      blockedCount: number;
+    }>;
+  } | null = null;
+
+  if (mentorTagSet.size > 0) {
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const nowTime = Date.now();
+    const mentorTeamTasks = visibleTasks.filter(
+      (t) =>
+        isOpenStatus(t.status) &&
+        t.tags.some((tg) => mentorTagSet.has(tg.id))
+    );
+
+    const attentionItems = mentorTeamTasks
+      .map((t) => {
+        const isStale =
+          nowTime - new Date(t.updatedAt).getTime() > threeDaysMs;
+        const mentorReason:
+          | "عقب‌افتاده"
+          | "متوقف"
+          | "در انتظار بررسی"
+          | "بدون آپدیت"
+          | null =
+          t.status === "blocked"
+            ? "متوقف"
+            : t.relativeDeadline.isOverdue
+              ? "عقب‌افتاده"
+              : t.status === "pause_requested"
+                ? "در انتظار بررسی"
+                : isStale
+                  ? "بدون آپدیت"
+                  : null;
+        return mentorReason ? { ...t, mentorReason } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .slice(0, 8);
+
+    const memberMap = new Map<
+      string,
+      {
+        userId: string;
+        fullName: string;
+        activeCount: number;
+        overdueCount: number;
+        blockedCount: number;
+      }
+    >();
+    for (const t of mentorTeamTasks) {
+      if (!t.assigneeId || !t.assigneeName) continue;
+      let entry = memberMap.get(t.assigneeId);
+      if (!entry) {
+        entry = {
+          userId: t.assigneeId,
+          fullName: t.assigneeName,
+          activeCount: 0,
+          overdueCount: 0,
+          blockedCount: 0,
+        };
+        memberMap.set(t.assigneeId, entry);
+      }
+      entry.activeCount += 1;
+      if (t.relativeDeadline.isOverdue) entry.overdueCount += 1;
+      if (t.status === "blocked") entry.blockedCount += 1;
+    }
+
+    mentorPanel = {
+      subSectionNames: assocTags
+        .filter((tg) => mentorTagSet.has(tg.id))
+        .map((tg) => tg.name),
+      totalActive: mentorTeamTasks.length,
+      attentionTasks: attentionItems,
+      memberAwareness: Array.from(memberMap.values()),
+    };
+  }
+
   return jsonOk({
     roleView,
     todayTasks,
+    attentionTasks,
+    mentorPanel,
     todayMeetings,
     upcomingMeetings,
     upcomingEvents,

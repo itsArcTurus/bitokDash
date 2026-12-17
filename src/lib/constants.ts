@@ -11,8 +11,14 @@ export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["low", "normal", "high"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
-export const ASSOCIATION_ROLES = ["secretary", "member"] as const;
+export const ASSOCIATION_ROLES = ["secretary", "core_member", "member"] as const;
 export type AssociationRole = (typeof ASSOCIATION_ROLES)[number];
+
+export const ASSOCIATION_ROLE_LABELS: Record<AssociationRole, string> = {
+  secretary: "دبیر انجمن",
+  core_member: "عضو حلقه اصلی",
+  member: "عضو عادی",
+};
 
 export const BIT_ROLES = ["coordinator", "member", "mentor"] as const;
 export type BitRole = (typeof BIT_ROLES)[number];
@@ -40,6 +46,7 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export const MEETING_AUDIENCE_TYPES = [
   "association",
+  "core_circle",
   "bit",
   "custom",
 ] as const;

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { TopPill } from "./top-pill";
 import { BottomDock } from "./bottom-dock";
 import { CommandPalette } from "./command-palette";
@@ -9,9 +10,12 @@ import { DashboardSkeleton } from "@/components/ui/skeleton";
 import { AiDecomposeModal } from "@/components/tasks/ai-decompose-modal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const { loading, me } = useApp();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrefillGoal, setAiPrefillGoal] = useState<string>("");
+  const [aiPrefillBitId, setAiPrefillBitId] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -34,12 +38,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
-        onOpenAiStudio={() => setAiOpen(true)}
+        onOpenAiStudio={(prefillGoal, prefillBitId) => {
+          setAiPrefillGoal(prefillGoal ?? "");
+          setAiPrefillBitId(prefillBitId ?? null);
+          setAiOpen(true);
+        }}
       />
       <AiDecomposeModal
         open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        onCreated={() => window.location.reload()}
+        initialGoal={aiPrefillGoal}
+        initialBitId={aiPrefillBitId}
+        onClose={() => {
+          setAiOpen(false);
+          setAiPrefillGoal("");
+          setAiPrefillBitId(null);
+        }}
+        onCreated={(createdTagId) => {
+          window.dispatchEvent(new Event("bitok:data-changed"));
+          router.push(createdTagId ? `/tasks?tagId=${encodeURIComponent(createdTagId)}` : "/tasks");
+        }}
       />
     </div>
   );
