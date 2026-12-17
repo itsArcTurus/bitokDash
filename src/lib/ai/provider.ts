@@ -18,6 +18,8 @@ import type {
   AiUsage,
 } from "./types";
 
+export type { AiTier, AiRuntimeConfig, AiUsage, AiConfigOverride } from "./types";
+
 const DEFAULT_GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -86,16 +88,26 @@ export function resolveAiRuntimeConfig(
   tier: AiTier,
   override?: AiConfigOverride
 ): AiRuntimeConfig | { errorDetail: string } {
-  const providerRaw = (
-    override?.provider ||
-    process.env.AI_PROVIDER ||
-    "gemini"
-  ).toLowerCase();
+  const envProviderRaw = (process.env.AI_PROVIDER || "").trim().toLowerCase();
+  const effectiveEnvProvider: "gemini" | "openai" =
+    envProviderRaw === "openai"
+      ? "openai"
+      : envProviderRaw === "gemini"
+        ? "gemini"
+        : !normalizeApiKey(process.env.GEMINI_API_KEY) &&
+            normalizeApiKey(process.env.AI_API_KEY) &&
+            normalizeBaseUrl(process.env.AI_BASE_URL)
+          ? "openai"
+          : "gemini";
   const provider: "gemini" | "openai" =
-    providerRaw === "openai" ? "openai" : "gemini";
+    override?.provider ?? effectiveEnvProvider;
   const overrideKey = normalizeApiKey(override?.apiKey);
+  const shouldInheritEnvModel =
+    !override?.provider || override.provider === effectiveEnvProvider;
   const explicitModelRaw =
-    override?.model?.trim() || process.env.AI_MODEL?.trim() || "";
+    override?.model?.trim() ||
+    (shouldInheritEnvModel ? process.env.AI_MODEL?.trim() : "") ||
+    "";
 
   if (provider === "gemini") {
     const geminiKey =

@@ -160,6 +160,38 @@ describe("AI Provider Layer", () => {
     });
   });
 
+  it("does not leak process.env.AI_MODEL across providers when override.provider switches providers", () => {
+    process.env.AI_PROVIDER = "openai";
+    process.env.AI_MODEL = "llama-3.3-70b-versatile";
+
+    const geminiOverride = resolveAiRuntimeConfig("decomposer", {
+      provider: "gemini",
+      apiKey: "gemini-key",
+    });
+    expect(geminiOverride).toEqual({
+      provider: "gemini",
+      apiKey: "gemini-key",
+      model: "gemini-2.5-flash",
+      explicitModel: false,
+    });
+
+    process.env.AI_PROVIDER = "gemini";
+    process.env.AI_MODEL = "gemini-2.5-pro";
+
+    const openaiOverride = resolveAiRuntimeConfig("router", {
+      provider: "openai",
+      apiKey: "openai-key",
+      baseUrl: "https://api.openai.com/v1",
+    });
+    expect(openaiOverride).toEqual({
+      provider: "openai",
+      apiKey: "openai-key",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      explicitModel: false,
+    });
+  });
+
   it("returns errorDetail when API credentials are missing", () => {
     delete process.env.GEMINI_API_KEY;
     delete process.env.AI_API_KEY;
