@@ -810,7 +810,7 @@ describe("Bitok Golden Eval Suite (Deterministic)", () => {
   it("Scenario 8: Association without BitMedia never emits outsourcing tasks and stays internal", async () => {
     const bitsWithoutMedia = GOLDEN_BITS.filter((b) => b.name !== "BitMedia");
     const membersWithoutMedia = GOLDEN_MEMBERS.filter((m) =>
-      m.bitRoles.some((r) => r.bitId !== "bit-media")
+      m.bitRoles.every((r) => r.bitId !== "bit-media")
     );
 
     const ctx = compactContextData({
@@ -885,6 +885,7 @@ describe("Bitok Golden Eval Suite (Deterministic)", () => {
     expect(fallbackResult.source).toBe("fallback");
     for (const task of fallbackResult.tasks) {
       expect(task.collaborationMode).toBe("internal");
+      expect(task.description).not.toContain("BitMedia");
     }
     assertValidBitokPlan(fallbackResult.tasks, ctx);
   });

@@ -335,6 +335,42 @@ describe("AI Command Router", () => {
     );
     expect(nav.intent).toBe("navigate");
     expect(nav.data.path).toBe("/reports");
+
+    const arabicWorkshop = heuristicCommandParse(
+      "برگزاري كارگاه گيت",
+      SAMPLE_BITS,
+      SAMPLE_MEMBERS,
+      SAMPLE_TAGS
+    );
+    expect(arabicWorkshop.intent).toBe("create_project");
+
+    const arabicUrgentTask = heuristicCommandParse(
+      "ارسال فايل فوري برای ZeroBit",
+      SAMPLE_BITS,
+      SAMPLE_MEMBERS,
+      SAMPLE_TAGS
+    );
+    expect(arabicUrgentTask.intent).toBe("create_task");
+    expect(arabicUrgentTask.data.priority).toBe("high");
+    expect(arabicUrgentTask.data.bitId).toBe("bit-zero");
+
+    const arabicMeeting = heuristicCommandParse(
+      "ميتينگ هماهنگي يكشنبه ساعت ۱۴:۳۰",
+      SAMPLE_BITS,
+      SAMPLE_MEMBERS,
+      SAMPLE_TAGS
+    );
+    expect(arabicMeeting.intent).toBe("create_meeting");
+    expect(arabicMeeting.data.missingFields).toEqual([]);
+
+    const arabicNav = heuristicCommandParse(
+      "رفتن به تنظيمات",
+      SAMPLE_BITS,
+      SAMPLE_MEMBERS,
+      SAMPLE_TAGS
+    );
+    expect(arabicNav.intent).toBe("navigate");
+    expect(arabicNav.data.path).toBe("/settings");
   });
 
   it("POST /api/ai/command scopes DB queries to associationId and delegates to routeAiCommand", async () => {

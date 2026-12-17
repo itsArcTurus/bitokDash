@@ -126,8 +126,28 @@ describe("Deterministic AI Domain Validator", () => {
     expect(report.tasks).toHaveLength(1);
     expect(report.tasks[0].tempId).toBe("t2");
     expect(report.warnings.length).toBeGreaterThanOrEqual(2);
+    expect(report.warnings.join("\n")).not.toContain("طراحی پوستر معارفه");
     expect(report.needsRepair).toBe(true);
     expect(report.criticalViolations.length).toBeGreaterThan(0);
+
+    // Cross-bit tagId existing title must never leak into report.warnings
+    const crossBitTitle = "طراحی پوستر معارفه نودانشجویان ۱۴۰۵";
+    const crossBitReport = validateAndGroundTasks(
+      [
+        makeTask({
+          tempId: "t1",
+          title: "طراحی پوستر معارفه نودانشجویان",
+          suggestedBitName: "BitMedia",
+          suggestedAssigneeName: null,
+          collaborationMode: "outsourcing",
+        }),
+      ],
+      makeContext({ existingTaskTitles: [crossBitTitle] }),
+      { isSecretary: false, coordinatedBitIds: ["bit-zerobit"] }
+    );
+    expect(crossBitReport.tasks).toHaveLength(0);
+    expect(crossBitReport.warnings.length).toBeGreaterThanOrEqual(1);
+    expect(crossBitReport.warnings.join("\n")).not.toContain(crossBitTitle);
   });
 
   it("grounds unknown bit/assignee names and enforces Coordinator cross-bit privacy guard", () => {

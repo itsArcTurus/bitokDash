@@ -274,7 +274,7 @@ export function validateAndGroundTasks(
     if (matchedExisting) {
       duplicateCount++;
       warnings.push(
-        `تسک تکراری «${title}» به دلیل شباهت با تسک موجود «${matchedExisting}» حذف شد.`
+        `تسک تکراری «${title}» به دلیل هم‌پوشانی با تسک‌های موجود حذف شد.`
       );
       continue;
     }

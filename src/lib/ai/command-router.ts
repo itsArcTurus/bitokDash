@@ -90,6 +90,12 @@ function toAsciiDigits(input: string): string {
     .replace(/[\u0660-\u0669]/g, (ch) => String(ch.charCodeAt(0) - 0x0660));
 }
 
+function normalizeCommandChars(input: string): string {
+  return toAsciiDigits(input)
+    .replace(/[\u064A\u0649]/g, "ی")
+    .replace(/\u0643/g, "ک");
+}
+
 function trimOptional(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
@@ -118,7 +124,7 @@ export function heuristicCommandParse(
 ): AiCommandResponse {
   const q = query.trim();
   const normQuery = normalizePersianText(q);
-  const asciiQuery = toAsciiDigits(q);
+  const asciiQuery = normalizeCommandChars(q);
 
   const matchedBit = findMentionedItem(normQuery, bits, (b) => b.name);
   const matchedMember = findMentionedItem(
@@ -128,7 +134,7 @@ export function heuristicCommandParse(
   );
   const matchedTag = findMentionedItem(normQuery, tags, (t) => t.name);
 
-  if (/جلسه|میتینگ|meeting|نشست/i.test(q)) {
+  if (/جلسه|میتینگ|meeting|نشست/i.test(normQuery)) {
     const missing: string[] = [];
     if (!/ساعت|\d{1,2}[:.]\d{2}/.test(asciiQuery)) {
       missing.push("ساعت دقیق جلسه");
@@ -161,7 +167,7 @@ export function heuristicCommandParse(
 
   if (
     /رویداد|پروژه|مسابقه|برگزار|کمپین|ایونت|کارگاه|سمینار|بوت‌کمپ|بوت کمپ|جشنواره|نمایشگاه|هکاتون|کارهای اصلی|زیرتسک|چند مرحله/i.test(
-      q
+      normQuery
     ) ||
     q.split(/[،,\n]/).length >= 3
   ) {
@@ -180,18 +186,18 @@ export function heuristicCommandParse(
     };
   }
 
-  if (/داشبورد|گزارش|اعضا|تنظیمات|سطل|بیت|تگ/i.test(q) && q.length < 35) {
-    const path = /داشبورد/.test(q)
+  if (/داشبورد|گزارش|اعضا|تنظیمات|سطل|بیت|تگ/i.test(normQuery) && q.length < 35) {
+    const path = /داشبورد/.test(normQuery)
       ? "/dashboard"
-      : /گزارش/.test(q)
+      : /گزارش/.test(normQuery)
         ? "/reports"
-        : /اعضا/.test(q)
+        : /اعضا/.test(normQuery)
           ? "/members"
-          : /تنظیمات/.test(q)
+          : /تنظیمات/.test(normQuery)
             ? "/settings"
-            : /سطل/.test(q)
+            : /سطل/.test(normQuery)
               ? "/trash"
-              : /تگ|رویداد/.test(q)
+              : /تگ|رویداد/.test(normQuery)
                 ? "/tags"
                 : "/bits";
     return {
@@ -202,9 +208,9 @@ export function heuristicCommandParse(
     };
   }
 
-  const priority: "low" | "normal" | "high" = /فوری|مهم|سریع|زیاد/.test(q)
+  const priority: "low" | "normal" | "high" = /فوری|مهم|سریع|زیاد/.test(normQuery)
     ? "high"
-    : /کم/.test(q)
+    : /کم/.test(normQuery)
       ? "low"
       : "normal";
 

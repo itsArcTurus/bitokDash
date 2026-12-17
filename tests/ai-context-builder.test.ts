@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveEffectivePermissions } from "@/lib/permissions";
 import {
   compactContextData,
@@ -392,5 +392,319 @@ describe("AI Policy, Prompts & Grounded Context Builder", () => {
         targetDeadline: "2027-10-01T10:00:00.000Z",
       }).maxDeadlineDays
     ).toBe(180);
+  });
+});
+
+interface MockDbFixture {
+  assocBits: Array<{ id: string; name: string; description: string }>;
+  tagRow: { id: string; name: string; bitId: string | null } | null;
+  memberRoleRows: Array<{
+    userId: string;
+    fullName: string;
+    bitId: string;
+    bitName: string;
+    role: "coordinator" | "member" | "mentor";
+  }>;
+  tagTaskRows: Array<{
+    id: string;
+    title: string;
+    bitId: string;
+    status: string;
+  }>;
+  bitTaskRows: Array<{
+    id: string;
+    title: string;
+    bitId: string;
+    status: string;
+  }>;
+  activeCountRows: Array<{ assigneeId: string | null; activeCount: number }>;
+}
+
+async function setupMockedContextBuilder(fixture: MockDbFixture) {
+  vi.resetModules();
+
+  vi.doMock("drizzle-orm", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("drizzle-orm")>();
+    return {
+      ...actual,
+      inArray: vi.fn(actual.inArray),
+    };
+  });
+
+  const schema = await import("@/db/schema");
+  const { bitMemberships, bits, tags, tasks, taskTags } = schema;
+
+  const dbSelectMock = vi.fn(() => {
+    let fromTable: unknown = null;
+    let joinedTaskTags = false;
+    let hasGroupBy = false;
+
+    const resolveRows = () => {
+      if (fromTable === bits) return fixture.assocBits;
+      if (fromTable === tags) return fixture.tagRow ? [fixture.tagRow] : [];
+      if (fromTable === bitMemberships) return fixture.memberRoleRows;
+      if (fromTable === tasks) {
+        if (hasGroupBy) return fixture.activeCountRows;
+        return joinedTaskTags ? fixture.tagTaskRows : fixture.bitTaskRows;
+      }
+      return [];
+    };
+
+    const chain: Record<string, unknown> = {
+      from: vi.fn((table: unknown) => {
+        fromTable = table;
+        return chain;
+      }),
+      innerJoin: vi.fn((table: unknown) => {
+        if (table === taskTags) {
+          joinedTaskTags = true;
+        }
+        return chain;
+      }),
+      where: vi.fn(() => chain),
+      orderBy: vi.fn(() => chain),
+      limit: vi.fn(() => chain),
+      groupBy: vi.fn(() => {
+        hasGroupBy = true;
+        return chain;
+      }),
+      then: (
+        onFulfilled?: (value: unknown[]) => unknown,
+        onRejected?: (reason: unknown) => unknown
+      ) => Promise.resolve(resolveRows()).then(onFulfilled, onRejected),
+    };
+
+    return chain;
+  });
+
+  vi.doMock("@/db", () => ({
+    db: {
+      select: dbSelectMock,
+    },
+  }));
+
+  const { buildDecomposeContextFromDb } = await import(
+    "@/lib/ai/context-builder"
+  );
+  const { inArray } = await import("drizzle-orm");
+
+  return {
+    buildDecomposeContextFromDb,
+    dbSelectMock,
+    inArrayMock: vi.mocked(inArray),
+    schema,
+  };
+}
+
+describe("buildDecomposeContextFromDb (Drizzle-mocked)", () => {
+  afterEach(() => {
+    vi.doUnmock("@/db");
+    vi.doUnmock("drizzle-orm");
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  it("scopes member query to coordinatedBitIds and anonymizes cross-bit tagId tasks for non-Secretary Coordinator", async () => {
+    const { buildDecomposeContextFromDb, dbSelectMock, inArrayMock, schema } =
+      await setupMockedContextBuilder({
+        assocBits: SAMPLE_BITS,
+        tagRow: { id: "tag-event-1", name: "رویداد پاییز", bitId: null },
+        memberRoleRows: [
+          {
+            userId: "u-ali",
+            fullName: "علی رضایی",
+            bitId: "bit-zerobit",
+            bitName: "ZeroBit",
+            role: "member",
+          },
+          {
+            userId: "u-parsa",
+            fullName: "پارسا حسینی",
+            bitId: "bit-zerobit",
+            bitName: "ZeroBit",
+            role: "coordinator",
+          },
+        ],
+        tagTaskRows: [
+          {
+            id: "task-tag-media",
+            title: "طراحی پوستر فراخوان پاییز",
+            bitId: "bit-media",
+            status: "in_progress",
+          },
+          {
+            id: "task-tag-road",
+            title: "هماهنگی سالن کارگاه پاییز",
+            bitId: "bit-road",
+            status: "todo",
+          },
+        ],
+        bitTaskRows: [
+          {
+            id: "task-bit-zero",
+            title: "راه‌اندازی صفحه ثبت‌نام",
+            bitId: "bit-zerobit",
+            status: "in_progress",
+          },
+        ],
+        activeCountRows: [
+          { assigneeId: "u-ali", activeCount: 1 },
+          { assigneeId: "u-parsa", activeCount: 3 },
+        ],
+      });
+
+    const coordPerms = resolveEffectivePermissions({
+      associationRole: "member",
+      bitMemberships: [{ bitId: "bit-zerobit", role: "coordinator" }],
+    });
+
+    const ctx = await buildDecomposeContextFromDb({
+      associationId: "assoc-1",
+      associationName: "انجمن علمی بیتوک",
+      associationDescription: "انجمن علمی کامپیوتر",
+      termId: "term-1",
+      permissions: coordPerms,
+      bit: SAMPLE_BITS[0],
+      tagId: "tag-event-1",
+    });
+
+    expect(dbSelectMock).toHaveBeenCalledTimes(6);
+
+    // Member membership query must scope to coordinatedBitIds
+    expect(inArrayMock).toHaveBeenCalledWith(schema.bitMemberships.bitId, [
+      "bit-zerobit",
+    ]);
+    // Active task count query must scope to authorizedUserIds
+    expect(inArrayMock).toHaveBeenCalledWith(schema.tasks.assigneeId, [
+      "u-ali",
+      "u-parsa",
+    ]);
+
+    expect(ctx.members).toHaveLength(2);
+    expect(ctx.members.map((m) => m.id).sort()).toEqual(["u-ali", "u-parsa"]);
+    expect(ctx.members.find((m) => m.id === "u-ali")?.loadLevel).toBe("light");
+    expect(ctx.members.find((m) => m.id === "u-parsa")?.loadLevel).toBe(
+      "moderate"
+    );
+
+    expect(ctx.eventScope).toBe("association_event");
+    expect(ctx.eventTagName).toBe("رویداد پاییز");
+    expect(ctx.existingTaskTitles).toEqual([
+      "طراحی پوستر فراخوان پاییز",
+      "هماهنگی سالن کارگاه پاییز",
+      "راه‌اندازی صفحه ثبت‌نام",
+    ]);
+
+    // Shared tagId tasks must remain raw titles without cross-bit names or statuses
+    expect(ctx.scopedTaskSummaryLines[0]).toBe("طراحی پوستر فراخوان پاییز");
+    expect(ctx.scopedTaskSummaryLines[1]).toBe("هماهنگی سالن کارگاه پاییز");
+    expect(ctx.scopedTaskSummaryLines[0]).not.toContain("BitMedia");
+    expect(ctx.scopedTaskSummaryLines[1]).not.toContain("BitRoad");
+    expect(ctx.scopedTaskSummaryLines[0]).not.toContain("in_progress");
+    expect(ctx.scopedTaskSummaryLines[2]).toContain("[ZeroBit]");
+  });
+
+  it("loads full association member and workload visibility for Secretary without bit scoping", async () => {
+    const { buildDecomposeContextFromDb, dbSelectMock, inArrayMock, schema } =
+      await setupMockedContextBuilder({
+        assocBits: SAMPLE_BITS,
+        tagRow: null,
+        memberRoleRows: [
+          {
+            userId: "u-ali",
+            fullName: "علی رضایی",
+            bitId: "bit-zerobit",
+            bitName: "ZeroBit",
+            role: "member",
+          },
+          {
+            userId: "u-ali",
+            fullName: "علی رضایی",
+            bitId: "bit-media",
+            bitName: "BitMedia",
+            role: "member",
+          },
+          {
+            userId: "u-parsa",
+            fullName: "پارسا حسینی",
+            bitId: "bit-zerobit",
+            bitName: "ZeroBit",
+            role: "coordinator",
+          },
+          {
+            userId: "u-zahra",
+            fullName: "زهرا شریفی",
+            bitId: "bit-media",
+            bitName: "BitMedia",
+            role: "coordinator",
+          },
+          {
+            userId: "u-sara",
+            fullName: "سارا محمدی",
+            bitId: "bit-road",
+            bitName: "BitRoad",
+            role: "member",
+          },
+        ],
+        tagTaskRows: [],
+        bitTaskRows: [
+          {
+            id: "task-1",
+            title: "پایش سرور",
+            bitId: "bit-zerobit",
+            status: "todo",
+          },
+        ],
+        activeCountRows: [
+          { assigneeId: "u-ali", activeCount: 1 },
+          { assigneeId: "u-parsa", activeCount: 3 },
+          { assigneeId: "u-zahra", activeCount: 5 },
+        ],
+      });
+
+    const secPerms = resolveEffectivePermissions({
+      associationRole: "secretary",
+      bitMemberships: [],
+    });
+
+    const ctx = await buildDecomposeContextFromDb({
+      associationId: "assoc-1",
+      associationName: "انجمن علمی بیتوک",
+      associationDescription: "انجمن علمی کامپیوتر",
+      termId: "term-1",
+      permissions: secPerms,
+      bit: SAMPLE_BITS[0],
+      tagId: null,
+    });
+
+    // Without tagId: assocBits + memberRoleRows + bitTaskRows + activeCountRows = 4 queries
+    expect(dbSelectMock).toHaveBeenCalledTimes(4);
+
+    // Secretary must NOT filter bitMemberships by coordinatedBitIds
+    const bitIdFilterCalls = inArrayMock.mock.calls.filter(
+      ([col]) => col === schema.bitMemberships.bitId
+    );
+    expect(bitIdFilterCalls).toHaveLength(0);
+
+    // Active counts fetched for all 4 association members
+    expect(inArrayMock).toHaveBeenCalledWith(schema.tasks.assigneeId, [
+      "u-ali",
+      "u-parsa",
+      "u-zahra",
+      "u-sara",
+    ]);
+
+    expect(ctx.hasBitMedia).toBe(true);
+    expect(ctx.eventScope).toBe("unspecified");
+    expect(ctx.members).toHaveLength(4);
+    expect(ctx.members.find((m) => m.id === "u-ali")?.bitRoles).toHaveLength(2);
+    expect(ctx.members.find((m) => m.id === "u-ali")?.loadLevel).toBe("light");
+    expect(ctx.members.find((m) => m.id === "u-parsa")?.loadLevel).toBe(
+      "moderate"
+    );
+    expect(ctx.members.find((m) => m.id === "u-zahra")?.loadLevel).toBe(
+      "heavy"
+    );
+    expect(ctx.members.find((m) => m.id === "u-sara")?.loadLevel).toBe("light");
   });
 });

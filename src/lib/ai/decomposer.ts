@@ -329,7 +329,9 @@ function buildFallbackBreakdown(opts: {
       {
         tempId: "t4",
         title: "طراحی اقلام رسانه‌ای، فرم ثبت‌نام و اطلاع‌رسانی عمومی",
-        description: "هماهنگی با BitMedia برای پوستر و انتشار لینک ثبت‌نام",
+        description: ctx.hasBitMedia
+          ? "هماهنگی با BitMedia برای پوستر و انتشار لینک ثبت‌نام"
+          : "هماهنگی برای طراحی پوستر و انتشار لینک ثبت‌نام",
         priority: "normal",
         relativeDaysFromNow: 8,
         dependsOnTempId: "t2",
