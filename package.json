@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:ai-eval": "node -e \"process.env.AI_EVAL_LIVE='1'; try { require('child_process').execFileSync(process.execPath, ['./node_modules/vitest/vitest.mjs', 'run', 'tests/ai-evals.test.ts'], { stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); }\"",
     "db:push": "drizzle-kit push",
     "db:init": "tsx src/db/init-on-build.ts",
     "db:seed": "tsx src/db/seed.ts",
