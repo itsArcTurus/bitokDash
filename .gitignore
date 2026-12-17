@@ -26,3 +26,4 @@ local.db-shm
 /.impeccable/review
 /.impeccable/config.local.json
 /.superpowers
+/.worktrees
