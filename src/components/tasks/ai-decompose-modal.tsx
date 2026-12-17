@@ -98,6 +98,8 @@ export function AiDecomposeModal({
         ((data.tasks ?? []) as Array<
           Omit<ProposedTaskRow, "selected" | "assigneeId" | "bitId" | "deadline"> & {
             suggestedBitName?: string | null;
+            suggestedBitId?: string | null;
+            suggestedAssigneeId?: string | null;
           }
         >).map((t) => {
           const matchedBit = t.suggestedBitName
@@ -110,9 +112,9 @@ export function AiDecomposeModal({
           return {
             ...t,
             selected: true,
-            bitId: matchedBit?.id ?? bitId,
+            bitId: t.suggestedBitId ?? matchedBit?.id ?? bitId,
             deadline: d.toISOString(),
-            assigneeId: "",
+            assigneeId: t.suggestedAssigneeId ?? "",
           };
         })
       );

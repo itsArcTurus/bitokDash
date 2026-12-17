@@ -1,9 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { aiSettings, bits, tags, tasks } from "@/db/schema";
+import { aiSettings, bits } from "@/db/schema";
 import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
 import { decomposeGoalToTasks } from "@/lib/ai-decomposer";
+import { buildDecomposeContextFromDb } from "@/lib/ai/context-builder";
 
 const DecomposeRequestSchema = z.object({
   goal: z.string().trim().min(6).max(1500),
@@ -37,29 +38,21 @@ export async function POST(req: Request) {
     );
   if (!bit) return jsonErr("بیت یافت نشد.", 404);
 
-  let tagName: string | undefined;
-  if (parsed.data.tagId) {
-    const [t] = await db
-      .select()
-      .from(tags)
-      .where(
-        and(
-          eq(tags.id, parsed.data.tagId),
-          eq(tags.associationId, ctx.association.id)
-        )
-      );
-    tagName = t?.name;
-  }
-
-  const [assocBits, existingTasksRows, savedAi] = await Promise.all([
-    db
-      .select({ id: bits.id, name: bits.name, description: bits.description })
-      .from(bits)
-      .where(eq(bits.associationId, ctx.association.id)),
-    db
-      .select({ title: tasks.title })
-      .from(tasks)
-      .where(and(eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt))),
+  const [groundedContext, savedAi] = await Promise.all([
+    buildDecomposeContextFromDb({
+      associationId: ctx.association.id,
+      associationName: ctx.association.name,
+      associationDescription: ctx.association.description,
+      termId: ctx.activeTerm?.id ?? null,
+      permissions: ctx.permissions,
+      bit: {
+        id: bit.id,
+        name: bit.name,
+        description: bit.description,
+      },
+      tagId: parsed.data.tagId ?? null,
+      targetDeadline: parsed.data.targetDeadline ?? null,
+    }),
     db
       .select()
       .from(aiSettings)
@@ -73,10 +66,11 @@ export async function POST(req: Request) {
     bitDescription: bit.description,
     associationName: ctx.association.name,
     associationDescription: ctx.association.description,
-    allBits: assocBits,
-    existingTaskTitles: existingTasksRows.map((t) => t.title),
-    eventTagName: tagName,
+    eventTagName: groundedContext.eventTagName,
     targetDeadline: parsed.data.targetDeadline ?? undefined,
+    groundedContext,
+    isSecretary: ctx.permissions.isSecretary,
+    coordinatedBitIds: ctx.permissions.coordinatedBitIds,
     configOverride: savedAi?.apiKey
       ? {
           provider: savedAi.provider,
