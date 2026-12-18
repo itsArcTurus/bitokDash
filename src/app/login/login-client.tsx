@@ -47,8 +47,10 @@ const DEMO_ACCOUNTS = [
 
 export function LoginClient({
   demoSwitcherEnabled,
+  inviteToken,
 }: {
   demoSwitcherEnabled: boolean;
+  inviteToken?: string;
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -72,7 +74,7 @@ export function LoginClient({
         showToast(data.error || "ورود ناموفق بود.", "error");
         return;
       }
-      router.replace("/");
+      router.replace(inviteToken ? "/invite/" + inviteToken : "/");
     } finally {
       setSubmitting(false);
     }
@@ -87,7 +89,7 @@ export function LoginClient({
         body: JSON.stringify({ username: uname }),
       });
       if (res.ok) {
-        router.replace("/");
+        router.replace(inviteToken ? "/invite/" + inviteToken : "/");
       } else {
         showToast("ورود دمو در این محیط فعال نیست.", "error");
       }

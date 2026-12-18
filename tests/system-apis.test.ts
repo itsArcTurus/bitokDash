@@ -404,4 +404,48 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
       expect(event.termId).toBe(id)
     }finally{mock.mockRestore()}
   })
+  it("limits association invites to active leaders and redeems each link only once", async () => {
+    const { createInvite, listInvites, previewInvite, redeemInvite, revokeInvite } =
+      await import("../src/lib/system-invites");
+    const [bit] = await db.select().from(schema.circles).where(eq(schema.circles.slug, "zerobit"));
+    await db.insert(schema.systemUsers).values(["invite-coordinator", "invite-mentor"].map(id => ({
+      id, username: id, fullName: id, passwordHash: "fixture", createdAt: new Date().toISOString(),
+    })));
+    const eventId = await structure.createCircle({
+      parentId: bit.id, kind: "event", title: "Invite test event", ownerId: "invite-coordinator", actorId: "head-zero",
+    });
+    await structure.addCircleMember({ actorId: "invite-coordinator", circleId: eventId, userId: "invite-mentor" });
+    await structure.createCircleRole({ actorId: "invite-coordinator", circleId: eventId, title: "Mentor role", mentorId: "invite-mentor" });
+
+    await expect(createInvite("member-1")).rejects.toMatchObject({ status: 403 });
+    const secretary = await createInvite("sec");
+    const head = await createInvite("head-zero");
+    const coordinator = await createInvite("invite-coordinator");
+    const mentor = await createInvite("invite-mentor");
+    const token = (path: string) => path.split("/").at(-1)!;
+    expect((await listInvites("invite-mentor")).map(invite => invite.id)).toEqual([mentor.id]);
+    expect(await listInvites("sec")).toHaveLength(4);
+    await expect(revokeInvite("invite-mentor", head.id)).rejects.toMatchObject({ status: 404 });
+
+    await expect(redeemInvite(token(mentor.path), "sec")).resolves.toMatchObject({ alreadyMember: true });
+    const account = { username: "new-invite-member", fullName: "Invite member", password: "test-only-passphrase" };
+    const newcomer = await redeemInvite(token(mentor.path), null, account);
+    const memberships = await db.select().from(schema.circleMemberships)
+      .where(eq(schema.circleMemberships.userId, newcomer.id));
+    expect(memberships.map(row => row.circleId)).toEqual([rootId]);
+    await expect(previewInvite(token(mentor.path))).rejects.toMatchObject({ status: 404 });
+    await expect(redeemInvite(token(head.path), null, account)).rejects.toMatchObject({ status: 409 });
+    await expect(redeemInvite(token(head.path), "member-1")).resolves.toMatchObject({ alreadyMember: false });
+
+    await revokeInvite("sec", secretary.id);
+    await expect(previewInvite(token(secretary.path))).rejects.toMatchObject({ status: 404 });
+    const expired = await createInvite("sec");
+    await db.update(schema.systemInvites).set({ expiresAt: "2000-01-01T00:00:00.000Z" })
+      .where(eq(schema.systemInvites.id, expired.id));
+    await expect(redeemInvite(token(expired.path), "member-2")).rejects.toMatchObject({ status: 404 });
+
+    await structure.archiveEvent({ actorId: "invite-coordinator", circleId: eventId });
+    await expect(previewInvite(token(coordinator.path))).rejects.toMatchObject({ status: 404 });
+    await expect(createInvite("invite-mentor")).rejects.toMatchObject({ status: 403 });
+  });
 });

@@ -121,7 +121,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const raw = await res.json();
       const circles: Circle[] = raw.circles ?? [];
       const bits = circles.filter(c=>c.kind==="bit");
-      const data: AppMeContext = {...raw,circles,user:{...raw.user,avatarColor:"#55349a"},association:{...raw.association,name:raw.association?.title || "بیتوک"},associations:[],terms:[...(raw.terms??[]),...(raw.terms?.length&&circles.some(c=>c.kind==='event'&&!c.termId)?[{id:'legacy',name:'بدون دوره',startDate:'',endDate:null,isActive:false}]:[])],bits:bits.map(c=>({...c,name:c.title})),members:[],permissions:{isSecretary:raw.isSecretary,coordinatedBitIds:bits.filter(c=>c.isDirectOwner).map(c=>c.id),memberBitIds:bits.filter(c=>c.isMember).map(c=>c.id),mentorBitIds:[],mentorTagIds:circles.flatMap(c=>c.mentoredRoleIds)}};
+      const data: AppMeContext = {...raw,circles,user:{...raw.user,avatarColor:"#55349a"},association:{...raw.association,name:raw.association?.title || "بیتوک"},associations:[],terms:[...(raw.terms??[]),...(raw.terms?.length&&circles.some(c=>c.kind==='event'&&!c.termId)?[{id:'legacy',name:'بدون دوره',startDate:'',endDate:null,isActive:false}]:[])],bits:bits.map(c=>({...c,name:c.title})),members:[],permissions:{isSecretary:raw.isSecretary,canManageInvites:raw.canManageInvites===true,coordinatedBitIds:bits.filter(c=>c.isDirectOwner).map(c=>c.id),memberBitIds:bits.filter(c=>c.isMember).map(c=>c.id),mentorBitIds:[],mentorTagIds:circles.flatMap(c=>c.mentoredRoleIds)}};
       setMe(data);
       setSelectedTermId((prev) => {
         if (prev && data.terms.some((t) => t.id === prev)) return prev;

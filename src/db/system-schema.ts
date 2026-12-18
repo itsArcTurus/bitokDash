@@ -17,6 +17,20 @@ export const systemTerms = sqliteTable("system_terms", {
  isActive:integer("is_active",{mode:"boolean"}).notNull().default(true),
 },t=>[uniqueIndex("one_current_term").on(t.isActive).where(sql`${t.isActive}=1`)]);
 
+export const systemInvites = sqliteTable("system_invites", {
+  id: text("id").primaryKey(),
+  associationId: text("association_id").notNull().references(() => circles.id),
+  createdById: text("created_by_id").notNull().references(() => systemUsers.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: text("created_at").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  revokedAt: text("revoked_at"),
+  redeemedAt: text("redeemed_at"),
+  redeemedById: text("redeemed_by_id").references(() => systemUsers.id),
+}, (table) => [
+  index("system_invites_creator_idx").on(table.associationId, table.createdById, table.createdAt),
+]);
+
 export const circles = sqliteTable("circles", {
   id: text("id").primaryKey(),
   parentId: text("parent_id").references((): AnySQLiteColumn => circles.id),

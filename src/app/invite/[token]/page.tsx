@@ -1,21 +1,18 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { CheckCircle2, ShieldAlert, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { ROLE_LABELS } from "@/lib/constants";
 
 interface InviteInfo {
   invite: {
-    label: string;
     associationName: string;
-    associationDescription: string;
-    bitName: string | null;
-    bitRole: "coordinator" | "member" | "mentor" | null;
+    expiresAt: string;
   };
-  currentUser: { id: string; fullName: string; username: string } | null;
+  currentUser: { fullName: string } | null;
 }
 
 export default function InviteAcceptPage() {
@@ -30,7 +27,7 @@ export default function InviteAcceptPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetch(`/api/auth/register-invite?token=${encodeURIComponent(token)}`)
+    fetch(`/api/auth/register-invite?token=${encodeURIComponent(token)}`, { cache: "no-store" })
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) setError(data.error || "لینک دعوت معتبر نیست.");
@@ -48,9 +45,7 @@ export default function InviteAcceptPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           token,
-          fullName: info?.currentUser ? undefined : fullName,
-          username: info?.currentUser ? undefined : username,
-          password: info?.currentUser ? undefined : password,
+          account: info?.currentUser ? undefined : { fullName, username, password },
         }),
       });
       const data = await res.json();
@@ -58,8 +53,10 @@ export default function InviteAcceptPage() {
         showToast(data.error || "ثبت عضویت ناموفق بود.", "error");
         return;
       }
-      showToast("عضویت با موفقیت انجام شد.", "success");
+      showToast(data.alreadyMember ? "قبلاً عضو انجمن شده‌اید." : "عضویت انجام شد.", "success");
       router.replace("/");
+    } catch {
+      showToast("ارتباط با سامانه برقرار نشد. دوباره تلاش کنید.", "error");
     } finally {
       setSubmitting(false);
     }
@@ -94,24 +91,16 @@ export default function InviteAcceptPage() {
                   دعوت به {info.invite.associationName}
                 </h1>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  {info.invite.label}
+                  معتبر تا {new Date(info.invite.expiresAt).toLocaleDateString("fa-IR")}
                 </p>
               </div>
             </div>
 
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)] p-3 text-xs space-y-1">
               <div className="flex justify-between">
-                <span className="text-[var(--ink-muted)]">نقش پایه:</span>
+                <span className="text-[var(--ink-muted)]">سطح دسترسی</span>
                 <span className="font-semibold">عضو انجمن</span>
               </div>
-              {info.invite.bitName && (
-                <div className="flex justify-between">
-                  <span className="text-[var(--ink-muted)]">بیت و نقش تکمیلی:</span>
-                  <span className="font-semibold text-[var(--accent)]">
-                    {info.invite.bitName} ({info.invite.bitRole ? ROLE_LABELS[info.invite.bitRole] : ""})
-                  </span>
-                </div>
-              )}
             </div>
 
             {info.currentUser ? (
@@ -124,9 +113,13 @@ export default function InviteAcceptPage() {
             ) : (
               <>
                 <div>
-                  <label className="block text-xs font-medium mb-1">نام و نام خانوادگی</label>
+                  <label htmlFor="invite-name" className="block text-xs font-medium mb-1">نام و نام خانوادگی</label>
                   <input
                     required
+                    id="invite-name"
+                    minLength={2}
+                    maxLength={80}
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="مثلاً: سارا محمدی"
@@ -134,10 +127,15 @@ export default function InviteAcceptPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">نام کاربری (انگلیسی)</label>
+                  <label htmlFor="invite-username" className="block text-xs font-medium mb-1">نام کاربری (انگلیسی)</label>
                   <input
                     required
                     dir="ltr"
+                    id="invite-username"
+                    minLength={2}
+                    maxLength={40}
+                    pattern={"[a-zA-Z0-9_.\\-]+"}
+                    autoComplete="username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="sara_m"
@@ -145,17 +143,22 @@ export default function InviteAcceptPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">رمز عبور دلخواه (حداقل ۶ کاراکتر)</label>
+                  <label htmlFor="invite-password" className="block text-xs font-medium mb-1">رمز عبور دلخواه (حداقل ۸ کاراکتر)</label>
                   <input
                     required
                     type="password"
-                    minLength={6}
+                    id="invite-password"
+                    autoComplete="new-password"
+                    minLength={8}
                     dir="ltr"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm outline-none focus:border-[var(--accent)]"
                   />
                 </div>
+                <Link className="text-sm text-[var(--accent)] underline" href={"/login?invite=" + encodeURIComponent(token)}>
+                  حساب دارم و می‌خواهم وارد شوم
+                </Link>
               </>
             )}
 

@@ -8,6 +8,7 @@ import {
   taskRequests,
 } from "@/db/system-schema";
 import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
+import { getInviteScope } from "@/lib/system-invites";
 import {
   getAssociationRoot,
   getVisibleCirclesForUser,
@@ -17,7 +18,7 @@ export async function GET() {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
-  const [root, visibleEntries, unreadRows, unreadMsgRows, pendingReqRows, aiRow] =
+  const [root, visibleEntries, unreadRows, unreadMsgRows, pendingReqRows, aiRow, inviteScope] =
     await Promise.all([
       getAssociationRoot(),
       getVisibleCirclesForUser(user.id),
@@ -54,6 +55,7 @@ export async function GET() {
         .limit(1)
         .then((r) => r[0] ?? null)
         .catch(() => null),
+      getInviteScope(user.id),
     ]);
 
   const isSecretary = Boolean(root && root.ownerId === user.id);
@@ -80,6 +82,7 @@ export async function GET() {
       ? { id: root.id, title: root.title, description: root.description, ownerId: root.ownerId }
       : null,
     isSecretary,
+    canManageInvites: Boolean(inviteScope),
     unreadNotificationsCount: Number(unreadRows[0]?.count ?? 0),
     unreadMessagesCount: Number(unreadMsgRows[0]?.count ?? 0),
     pendingReviewRequestsCount: Number(pendingReqRows[0]?.count ?? 0),

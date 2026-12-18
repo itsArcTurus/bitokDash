@@ -36,6 +36,13 @@
       "when": 1797627959667,
       "tag": "0004_planning",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797631605553,
+      "tag": "0005_association_invites",
+      "breakpoints": true
     }
   ]
 }

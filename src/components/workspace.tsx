@@ -4,6 +4,7 @@ import { useToast } from "@/components/ui/toast";
 import Link from "next/link";
 import { usePathname, useParams } from "next/navigation";
 import { useApp } from "@/components/providers/app-context";
+import { AssociationInvites } from "@/components/members/association-invites";
 import { ArrowUpLeft, CalendarDays, Layers, CheckCircle2 } from "lucide-react";
 import type {
   eventTasks,
@@ -1063,6 +1064,9 @@ export default function Workspace() {
               )}
               {schedule}
             </>
+          )}
+          {page === "members" && me.permissions.canManageInvites && (
+            <AssociationInvites isSecretary={me.permissions.isSecretary} />
           )}
           {group && (
             <section>
