@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
+  systemTerms,
   systemAiSettings,
   systemDirectMessages,
   systemNotifications,
@@ -71,7 +72,9 @@ export async function GET() {
     aiSource = "env";
   }
 
+  const terms=await systemDb.select().from(systemTerms);
   return jsonOk({
+    terms,activeTerm:terms.find(t=>t.isActive),
     user,
     association: root
       ? { id: root.id, title: root.title, description: root.description, ownerId: root.ownerId }

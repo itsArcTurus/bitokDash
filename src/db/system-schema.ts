@@ -11,6 +11,12 @@ export const systemUsers = sqliteTable("system_users", {
   createdAt: text("created_at").notNull(),
 });
 
+export const systemTerms = sqliteTable("system_terms", {
+ id:text("id").primaryKey(),name:text("name").notNull().unique(),
+ startDate:text("start_date").notNull(),endDate:text("end_date"),
+ isActive:integer("is_active",{mode:"boolean"}).notNull().default(true),
+},t=>[uniqueIndex("one_current_term").on(t.isActive).where(sql`${t.isActive}=1`)]);
+
 export const circles = sqliteTable("circles", {
   id: text("id").primaryKey(),
   parentId: text("parent_id").references((): AnySQLiteColumn => circles.id),
@@ -18,6 +24,7 @@ export const circles = sqliteTable("circles", {
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   slug: text("slug"),
+  termId:text("term_id").references(()=>systemTerms.id),
   depth: integer("depth").notNull(),
   ownerId: text("owner_id").notNull().references(() => systemUsers.id),
   status: text("status", { enum: ["active", "completed", "archived"] }).notNull().default("active"),
@@ -88,6 +95,8 @@ export const eventTasks = sqliteTable("event_tasks", {
   description: text("description").notNull().default(""),
   assigneeId: text("assignee_id").references(() => systemUsers.id),
   status: text("status", { enum: ["in_progress", "paused", "completed", "cancelled", "unassigned"] }).notNull().default("in_progress"),
+  durationDays:integer("duration_days"),
+  deletedAt:text("deleted_at"),
   dueAt: text("due_at"),
   createdById: text("created_by_id").notNull().references(() => systemUsers.id),
   createdAt: text("created_at").notNull(),
@@ -196,3 +205,7 @@ export const systemDirectMessages = sqliteTable("system_direct_messages", {
   index("system_dm_pair_idx").on(table.senderId, table.recipientId, table.createdAt),
   index("system_dm_recipient_read_idx").on(table.recipientId, table.isRead),
 ]);
+export const prerequisites=sqliteTable("prerequisites",{
+ taskId:text("task_id").notNull().references(()=>eventTasks.id),
+ requiresId:text("requires_id").notNull().references(()=>eventTasks.id)
+},t=>[uniqueIndex("unique_dependency").on(t.taskId,t.requiresId),check("no_self_dependency",sql`${t.taskId} != ${t.requiresId}`)])

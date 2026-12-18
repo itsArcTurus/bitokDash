@@ -10,18 +10,32 @@ import type {
   taskRequests,
   collaborations,
 } from "@/db/system-schema";
+import { eventPlan, type Edge } from "@/lib/event-plan";
 type Task = typeof eventTasks.$inferSelect & {
   eventTitle: string;
   assigneeName: string | null;
 };
-type RequestRow = typeof taskRequests.$inferSelect & { taskTitle: string };
+type RequestRow = typeof taskRequests.$inferSelect & {
+  eventId: string;
+  taskTitle: string;
+};
 type Partner = typeof collaborations.$inferSelect & {
+  termId: string | null;
   eventTitle: string;
   providingBitTitle: string;
   requestingBitTitle: string;
 };
 type Person = { userId: string; fullName: string; leftAt: string | null };
 type Data = {
+  summaries: {
+    bitId: string;
+    active: number;
+    vacant: number;
+    pending: number;
+  }[];
+  edges: Edge[];
+  incomplete: boolean;
+  removed: Task[];
   users: { id: string; fullName: string }[];
   tasks: Task[];
   requests: RequestRow[];
@@ -122,7 +136,7 @@ function Summary({ rows, ring = false }: { rows: Task[]; ring?: boolean }) {
 }
 export default function Workspace() {
   const { showToast } = useToast();
-  const { me, refreshMe } = useApp(),
+  const { me, refreshMe, selectedTermId, setSelectedTermId } = useApp(),
     path = usePathname(),
     params = useParams(),
     page = path.split("/")[1];
@@ -132,7 +146,13 @@ export default function Workspace() {
     [error, fail] = useState(""),
     [data, set] = useState<Partial<Data>>({}),
     [busy, wait] = useState(false);
-  const cs = me?.circles ?? [],
+  const term = me?.terms.find((t) => t.id === selectedTermId);
+  const cs = (me?.circles ?? []).filter(
+      (c) =>
+        !term ||
+        !["event", "workgroup"].includes(c.kind) ||
+        (c.termId ?? "legacy") === term.id,
+    ),
     available = cs.filter((c) => c.permissions.canView),
     bits = cs.filter((c) => c.kind === "bit"),
     events = available.filter((c) => c.kind === "event");
@@ -156,9 +176,15 @@ export default function Workspace() {
     window.addEventListener("bitok:data-changed", update);
     return () => window.removeEventListener("bitok:data-changed", update);
   }, []);
+  const isHead = bits.some((b) => b.isDirectOwner && b.status === "active");
   useEffect(() => {
     let active = true;
     const urls: string[] = [];
+    if (page === "bits" && isHead)
+      urls.push("bit-summary?term=" + (selectedTermId ?? ""));
+    if (page === "trash") urls.push("planning");
+    if (page === "events" && id && (manage || circle?.mentoredRoleIds.length))
+      urls.push("planning?eventId=" + id);
     if (calendar || ["", "dashboard", "tasks", "events", "bits"].includes(page))
       urls.push("tasks");
     if (["events", "bits", "dashboard"].includes(page))
@@ -181,7 +207,7 @@ export default function Workspace() {
         const r = await fetch("/api/" + u);
         const d = await r.json();
         if (!r.ok) throw Error(d.error);
-        return u === "calendar" ? {items:d.items} : d;
+        return u === "calendar" ? { items: d.items } : d;
       }),
     )
       .then((parts) => {
@@ -193,7 +219,18 @@ export default function Workspace() {
     return () => {
       active = false;
     };
-  }, [page, id, rev, calendar, circle?.permissions.canView, me]);
+  }, [
+    isHead,
+    manage,
+    circle?.mentoredRoleIds.length,
+    page,
+    id,
+    rev,
+    calendar,
+    circle?.permissions.canView,
+    me,
+    selectedTermId,
+  ]);
   if (!me) return null;
   const uid = me.user.id;
   const controls = (t: Task) => {
@@ -204,7 +241,9 @@ export default function Workspace() {
     );
   };
   const tasks = (data.tasks ?? []).filter(
-    (t) => controls(t) || t.assigneeId === uid,
+    (t) =>
+      events.some((c) => c.id === t.eventId) &&
+      (controls(t) || t.assigneeId === uid),
   );
   const personal = tasks.filter((t) => t.assigneeId === uid);
   const scoped = tasks.filter(
@@ -212,6 +251,20 @@ export default function Workspace() {
       t.eventId === id ||
       events.some((e) => e.id === t.eventId && e.parentId === id),
   );
+  const requests = data.requests?.filter(
+    (r) => !term || events.some((c) => c.id === r.eventId),
+  );
+  const jobs = scoped.filter((t) => controls(t) && t.status !== "cancelled");
+  const plan =
+    data.edges &&
+    !data.incomplete &&
+    data.edges.every(
+      (e) =>
+        jobs.some((j) => j.id === e.taskId) &&
+        jobs.some((j) => j.id === e.requiresId),
+    )
+      ? eventPlan(jobs, data.edges)
+      : null;
   const members = data.members?.filter((m) => !m.leftAt) ?? [];
   async function send(url: string, body: object = {}, method = "POST") {
     if (busy) return;
@@ -226,6 +279,7 @@ export default function Workspace() {
       if (!r.ok) throw Error((await r.json()).error);
       showToast("تغییرات ثبت شد.", "success");
       await refreshMe();
+      if (url === "terms") setSelectedTermId((await r.json()).id);
       reload((n) => n + 1);
     } catch (err) {
       fail(err instanceof Error ? err.message : "خطای ارتباط");
@@ -260,7 +314,11 @@ export default function Workspace() {
   function list(rows: Task[]) {
     return rows.length ? (
       rows.map((t) => (
-        <details key={t.id} open={focus === t.id || undefined}>
+        <details
+          id={"job-" + t.id}
+          key={t.id}
+          open={focus === t.id || undefined}
+        >
           <summary>
             <span>
               {t.parentTaskId ? "↳ " : ""}
@@ -276,36 +334,143 @@ export default function Workspace() {
             </span>
           </summary>
           <p>{t.description}</p>
-          <div className="row">
-            <Link href={"/events/" + t.eventId}>مشاهده ایونت ↖</Link>
-            {t.status === "in_progress" && (
-              <button onClick={() => send("tasks/" + t.id + "/complete")}>
-                تکمیل
+          {page === "events" && manage && current?.status === "active" && (
+            <>
+              {t.status !== "cancelled" && (
+                <form
+                  onSubmit={(ev) => {
+                    ev.preventDefault();
+                    const f = new FormData(ev.currentTarget);
+                    void send("planning", {
+                      action: "plan",
+                      id: t.id,
+                      durationDays: f.get("days"),
+                      dueAt: new Date(String(f.get("due"))).toISOString(),
+                      requires: f.getAll("requires"),
+                    });
+                  }}
+                >
+                  <label>
+                    مدت (روز){" "}
+                    <input
+                      required
+                      type="number"
+                      min="1"
+                      max="3650"
+                      name="days"
+                      defaultValue={t.durationDays ?? ""}
+                    />
+                  </label>
+                  <label>
+                    موعد{" "}
+                    <input
+                      required
+                      type="datetime-local"
+                      name="due"
+                      defaultValue={
+                        t.dueAt && Number.isFinite(Date.parse(t.dueAt))
+                          ? new Date(
+                              Date.parse(t.dueAt) -
+                                new Date(t.dueAt).getTimezoneOffset() * 60000,
+                            )
+                              .toISOString()
+                              .slice(0, 16)
+                          : ""
+                      }
+                    />
+                  </label>
+                  {jobs.length > 1 && (
+                    <fieldset>
+                      <legend>پیش‌نیازها</legend>
+                      {jobs
+                        .filter((j) => j.id !== t.id)
+                        .map((j) => (
+                          <label key={j.id}>
+                            <input
+                              type="checkbox"
+                              name="requires"
+                              value={j.id}
+                              defaultChecked={data.edges?.some(
+                                (e) =>
+                                  e.taskId === t.id && e.requiresId === j.id,
+                              )}
+                            />{" "}
+                            {j.title}{" "}
+                          </label>
+                        ))}
+                    </fieldset>
+                  )}
+                  <button className="primary">ذخیره برنامه</button>
+                </form>
+              )}
+              <button
+                onClick={() =>
+                  confirm("تسک به حذف‌شده‌ها منتقل شود؟") &&
+                  send("planning", { id: t.id, action: "remove" })
+                }
+              >
+                انتقال به حذف‌شده‌ها
               </button>
-            )}
-            {controls(t)&&id===t.eventId&&!t.parentTaskId&&openTask(t)&&<form onSubmit={submit("tasks/"+t.id+"/subtasks")}><input name="title" required placeholder="عنوان زیرتسک"/>{people}<button>افزودن زیرتسک</button></form>}
-            {controls(t) && t.status === "paused" && (
-              <button onClick={() => send("tasks/" + t.id + "/resume")}>
-                ازسرگیری
-              </button>
-            )}
-            {controls(t) && openTask(t) && id === t.eventId && (
-              <form onSubmit={submit("tasks/" + t.id + "/assign", {})}>
-                {people}
-                <button>واگذاری</button>
-              </form>
-            )}
-            {t.assigneeId === uid && t.status === "in_progress" && (
-              <form onSubmit={submit("tasks/" + t.id + "/requests")}>
-                <select name="kind">
-                  <option value="pause">وقفه</option>
-                  <option value="withdrawal">انصراف</option>
-                </select>
-                <input required name="reason" placeholder="دلیل درخواست" />
-                <button>ثبت درخواست</button>
-              </form>
-            )}
-          </div>
+            </>
+          )}
+
+          {events.find((c) => c.id === t.eventId)?.status === "active" && (
+            <div className="row">
+              <Link href={"/events/" + t.eventId}>مشاهده ایونت ↖</Link>
+              {manage &&
+                page === "events" &&
+                current?.status === "active" &&
+                openTask(t) && (
+                  <button
+                    onClick={() =>
+                      confirm("تسک لغو شود؟") &&
+                      send("tasks/" + t.id + "/cancel")
+                    }
+                  >
+                    لغو تسک
+                  </button>
+                )}
+              {t.status === "in_progress" && (
+                <button onClick={() => send("tasks/" + t.id + "/complete")}>
+                  تکمیل
+                </button>
+              )}
+              {controls(t) &&
+                id === t.eventId &&
+                !t.parentTaskId &&
+                openTask(t) && (
+                  <form onSubmit={submit("tasks/" + t.id + "/subtasks")}>
+                    <input name="title" required placeholder="عنوان زیرتسک" />
+                    {people}
+                    <button>افزودن زیرتسک</button>
+                  </form>
+                )}
+              {controls(t) && t.status === "paused" && (
+                <button onClick={() => send("tasks/" + t.id + "/resume")}>
+                  ازسرگیری
+                </button>
+              )}
+              {controls(t) &&
+                t.status !== "paused" &&
+                openTask(t) &&
+                id === t.eventId && (
+                  <form onSubmit={submit("tasks/" + t.id + "/assign", {})}>
+                    {people}
+                    <button>واگذاری</button>
+                  </form>
+                )}
+              {t.assigneeId === uid && t.status === "in_progress" && (
+                <form onSubmit={submit("tasks/" + t.id + "/requests")}>
+                  <select name="kind">
+                    <option value="pause">وقفه</option>
+                    <option value="withdrawal">انصراف</option>
+                  </select>
+                  <input required name="reason" placeholder="دلیل درخواست" />
+                  <button>ثبت درخواست</button>
+                </form>
+              )}
+            </div>
+          )}
         </details>
       ))
     ) : (
@@ -336,7 +501,9 @@ export default function Workspace() {
     </select>
   );
   const partners = (data.collaborations ?? []).filter(
-    (p) => !id || [p.eventId, p.providingBitId, p.requestingBitId].includes(id),
+    (p) =>
+      (!term || (p.termId ?? "legacy") === term.id) &&
+      (!id || [p.eventId, p.providingBitId, p.requestingBitId].includes(id)),
   );
   const collab = partners.length > 0 && (
     <section>
@@ -355,6 +522,20 @@ export default function Workspace() {
       ))}
     </section>
   );
+  function peerSummary(bitId: string) {
+    if (
+      !data.summaries ||
+      bits.find((b) => b.id === bitId)?.permissions.canManageCircle
+    )
+      return null;
+    const row = data.summaries.find((r) => r.bitId === bitId);
+    return (
+      <small>
+        {num(row?.active ?? 0)} فعال · {num(row?.vacant ?? 0)} بدون مسئول ·{" "}
+        {num(row?.pending ?? 0)} درخواست باز
+      </small>
+    );
+  }
   const cards = (items: typeof cs) => (
     <div className="gridbox">
       {items.map((c) => (
@@ -377,6 +558,7 @@ export default function Workspace() {
                   ? "عضو"
                   : c.description}
           </small>
+          {c.kind === "bit" && peerSummary(c.id)}
           {c.kind === "event" && (
             <Summary rows={tasks.filter((t) => t.eventId === c.id)} />
           )}
@@ -384,7 +566,16 @@ export default function Workspace() {
       ))}
     </div>
   );
-  const agenda = (data.items ?? []).filter(i=>i.kind==="meeting"||tasks.some(t=>t.id===i.entityId))
+  const agenda = (data.items ?? [])
+    .filter((i) =>
+      i.kind === "meeting"
+        ? !term ||
+          (term.startDate
+            ? i.date >= term.startDate &&
+              (!term.endDate || i.date < term.endDate)
+            : !me.terms.some((t) => t.startDate && i.date >= t.startDate))
+        : tasks.some((t) => t.id === i.entityId),
+    )
     .filter((i) => calendar || Date.parse(i.date) >= Date.now())
     .slice(0, calendar ? undefined : 4);
   const schedule = (
@@ -453,6 +644,12 @@ export default function Workspace() {
             />
           )}
         </div>
+      )}
+      {page === "events" && params.id && !current && (
+        <section>
+          این ایونت در دورهٔ انتخابی در دسترس نیست.{" "}
+          <Link href="/events">ایونت‌های این دوره</Link>
+        </section>
       )}
       {error && (
         <section role="alert">
@@ -538,6 +735,7 @@ export default function Workspace() {
             </>
           )}
           {!id &&
+            (!term || term.isActive || page === "bits") &&
             !mine &&
             !focus &&
             ["bits", "events", "tasks"].includes(page) &&
@@ -590,6 +788,32 @@ export default function Workspace() {
                       : "آرشیو"}
                 </small>
                 <p>{current.description}</p>
+                {page === "events" &&
+                  manage &&
+                  current.status !== "archived" && (
+                    <button
+                      onClick={() => {
+                        const complete = current.status === "active";
+                        if (
+                          confirm(
+                            complete
+                              ? "ایونت تکمیل شود؟ ویرایش تسک‌ها متوقف می‌شود."
+                              : "ایونت آرشیو شود؟",
+                          )
+                        )
+                          void send(
+                            "circles/" +
+                              id +
+                              (complete ? "/complete" : "/archive"),
+                          );
+                      }}
+                    >
+                      {current.status === "active"
+                        ? "تکمیل ایونت"
+                        : "آرشیو ایونت"}
+                    </button>
+                  )}
+                {page === "bits" && peerSummary(current.id)}
                 {(page === "events" || manage) && (
                   <Summary rows={scoped} ring={page === "bits"} />
                 )}
@@ -600,16 +824,112 @@ export default function Workspace() {
                 <>
                   {(manage || current.mentoredRoleIds.length > 0) && (
                     <section>
-                      {manage&&scoped.length>0&&<details><summary>ایجاد و تکمیل در ۷ روز گذشته</summary>{Array.from({length:7},(_,i)=>{
-const day=new Date();day.setDate(day.getDate()-6+i)
-const sameDay=(v:string|null)=>v&&new Date(v).toDateString()===day.toDateString()
-const added=scoped.filter(t=>sameDay(t.createdAt)).length,done=scoped.filter(t=>sameDay(t.completedAt)).length
-return <div key={i} className="line"><small>{date(day.toISOString())}</small><span>ایجاد {num(added)} <meter min={0} max={scoped.length} value={added}/></span><span>تکمیل {num(done)} <meter min={0} max={scoped.length} value={done}/></span></div>
-})}</details>}<h2>مسیر بحرانی</h2>
-                      <small>
-                        برای محاسبه، زمان اجرای کارها و پیش‌نیازهای ثبت‌شده لازم
-                        است.
-                      </small>
+                      {manage && scoped.length > 0 && (
+                        <details>
+                          <summary>ایجاد و تکمیل در ۷ روز گذشته</summary>
+                          {Array.from({ length: 7 }, (_, i) => {
+                            const day = new Date();
+                            day.setDate(day.getDate() - 6 + i);
+                            const sameDay = (v: string | null) =>
+                              v &&
+                              new Date(v).toDateString() === day.toDateString();
+                            const added = scoped.filter((t) =>
+                                sameDay(t.createdAt),
+                              ).length,
+                              done = scoped.filter((t) =>
+                                sameDay(t.completedAt),
+                              ).length;
+                            return (
+                              <div key={i} className="line">
+                                <small>{date(day.toISOString())}</small>
+                                <span>
+                                  ایجاد {num(added)}{" "}
+                                  <meter
+                                    min={0}
+                                    max={scoped.length}
+                                    value={added}
+                                  />
+                                </span>
+                                <span>
+                                  تکمیل {num(done)}{" "}
+                                  <meter
+                                    min={0}
+                                    max={scoped.length}
+                                    value={done}
+                                  />
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </details>
+                      )}
+                      <h2>مسیر بحرانی {manage ? "ایونت" : "نقش من"}</h2>
+                      {plan ? (
+                        <>
+                          <small>
+                            مدت برنامه {num(plan.total)} روز · بنفش یعنی بدون
+                            زمان شناور. برای دیدن جزئیات روی تسک بزنید.
+                          </small>
+                          {plan.nodes.map((n) => {
+                            const job = jobs.find((j) => j.id === n.id)!;
+                            return (
+                              <button
+                                key={n.id}
+                                style={{
+                                  display: "block",
+                                  width: "100%",
+                                  textAlign: "right",
+                                  height: "auto",
+                                  padding: "10px 0",
+                                }}
+                                onClick={() => {
+                                  const el = document.getElementById(
+                                    "job-" + n.id,
+                                  ) as HTMLDetailsElement;
+                                  if (el) {
+                                    el.open = true;
+                                    el.scrollIntoView({ block: "center" });
+                                  }
+                                }}
+                              >
+                                {job.title} · {num(n.days)} روز ·{" "}
+                                {n.slack
+                                  ? num(n.slack) + " روز شناور"
+                                  : "بحرانی"}{" "}
+                                · {date(job.dueAt!)}
+                                <span
+                                  style={{
+                                    display: "block",
+                                    background: "#edeaf6",
+                                    borderRadius: 8,
+                                    marginTop: 5,
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      display: "block",
+                                      height: 9,
+                                      borderRadius: 8,
+                                      marginInlineStart:
+                                        (n.start * 100) / plan.total + "%",
+                                      width: (n.days * 100) / plan.total + "%",
+                                      background: n.slack
+                                        ? "#267388"
+                                        : "linear-gradient(90deg,#47338b,#711ca2)",
+                                    }}
+                                  />
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </>
+                      ) : (
+                        <small>
+                          {data.incomplete
+                            ? "بخشی از پیش‌نیازها خارج از دسترس یا لغوشده‌اند."
+                            : "برای نمایش مسیر، مدت و موعد همهٔ کارها و حداقل یک وابستگی را در جزئیات تسک‌ها ثبت کنید."}
+                        </small>
+                      )}
                     </section>
                   )}
                   <section>
@@ -622,10 +942,67 @@ return <div key={i} className="line"><small>{date(day.toISOString())}</small><sp
                           placeholder="عنوان تسک جدید"
                         />
                         {people}
+                        <select name="roleId" aria-label="نقش">
+                          <option value="">بدون نقش</option>
+                          {data.roles?.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              {r.title}
+                            </option>
+                          ))}
+                        </select>
                         <button className="primary">افزودن تسک</button>
                       </form>
                     )}
                     {list(scoped)}
+                    {manage &&
+                      current.status === "active" &&
+                      bits.some((b) => b.id === current.parentId) && (
+                        <details>
+                          <summary>ثبت همکاری بین‌بیتی</summary>
+                          <form
+                            onSubmit={submit("collaborations", {
+                              eventId: id,
+                              requestingBitId: current.parentId,
+                            })}
+                          >
+                            <select
+                              required
+                              name="providingBitId"
+                              aria-label="بیت همکار"
+                            >
+                              {bits
+                                .filter((b) => b.id !== current.parentId)
+                                .map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.title}
+                                  </option>
+                                ))}
+                            </select>
+                            <select name="mode" aria-label="نوع همکاری">
+                              <option value="mentorship">منتورینگ</option>
+                              <option value="outsourcing">برون‌سپاری</option>
+                            </select>
+                            <select
+                              required
+                              name="representativeId"
+                              aria-label="نماینده"
+                            >
+                              {members.map((m) => (
+                                <option key={m.userId} value={m.userId}>
+                                  {m.fullName}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              required
+                              minLength={2}
+                              name="description"
+                              placeholder="شرح همکاری"
+                            />
+                            <button>ثبت همکاری</button>
+                          </form>
+                        </details>
+                      )}
                   </section>
                 </>
               )}
@@ -716,12 +1093,24 @@ return <div key={i} className="line"><small>{date(day.toISOString())}</small><sp
               )}
               {!id && <small>محدودهٔ قابل مشاهده ندارید.</small>}
               {page === "reports" ? (
-                data.logs?.map((l) => (
-                  <div key={l.id} className="line">
-                    {l.actorName} · {l.action}
-                    <small>{date(l.createdAt)}</small>
-                  </div>
-                ))
+                data.logs
+                  ?.filter(
+                    (l) =>
+                      !term ||
+                      circle?.kind === "event" ||
+                      (term.startDate
+                        ? l.createdAt >= term.startDate &&
+                          (!term.endDate || l.createdAt < term.endDate)
+                        : !me.terms.some(
+                            (t) => t.startDate && l.createdAt >= t.startDate,
+                          )),
+                  )
+                  .map((l) => (
+                    <div key={l.id} className="line">
+                      {l.actorName} · {l.action}
+                      <small>{date(l.createdAt)}</small>
+                    </div>
+                  ))
               ) : (
                 <>
                   {page === "members" &&
@@ -756,8 +1145,8 @@ return <div key={i} className="line"><small>{date(day.toISOString())}</small><sp
           )}
           {page === "requests" && (
             <section>
-              {!data.requests?.length && <small>درخواستی ندارید.</small>}
-              {data.requests?.map((r) => (
+              {!requests?.length && <small>درخواستی ندارید.</small>}
+              {requests?.map((r) => (
                 <div className="line" key={r.id}>
                   <span>
                     {r.taskTitle} · {r.kind === "pause" ? "وقفه" : "انصراف"}
@@ -790,12 +1179,63 @@ return <div key={i} className="line"><small>{date(day.toISOString())}</small><sp
           )}
           {page === "trash" && (
             <section>
-              ایونت‌های پایان‌یافته را در آرشیو ببینید.
+              <h2>تسک‌های حذف‌شده</h2>
+              {data.removed
+                ?.filter((t) => events.some((c) => c.id === t.eventId))
+                .map((t) => (
+                  <div className="line" key={t.id}>
+                    {t.title}
+                    <button
+                      onClick={() =>
+                        send("planning", { id: t.id, action: "restore" })
+                      }
+                    >
+                      بازیابی
+                    </button>
+                  </div>
+                ))}
+              <h2>آرشیو ایونت‌ها</h2>
               {cards(events.filter((c) => c.status === "archived"))}
             </section>
           )}
           {page === "settings" && (
             <>
+              {" "}
+              <section>
+                <h2>دوره‌های انجمن</h2>
+                {me.terms
+                  .filter((t) => t.startDate)
+                  .map((t) => (
+                    <div key={t.id} className="line">
+                      {t.name}
+                      <small>
+                        {date(t.startDate)} تا{" "}
+                        {t.endDate ? date(t.endDate) : "اکنون"}
+                      </small>
+                    </div>
+                  ))}
+                {me.permissions.isSecretary && (
+                  <form
+                    onSubmit={(ev) => {
+                      ev.preventDefault();
+                      if (
+                        confirm(
+                          "دورهٔ فعلی پایان می‌یابد و ایونت‌های قبلی در دورهٔ خود باقی می‌مانند. ادامه می‌دهید؟",
+                        )
+                      )
+                        submit("terms")(ev);
+                    }}
+                  >
+                    <input
+                      required
+                      name="name"
+                      placeholder="نام دوره جدید"
+                      maxLength={80}
+                    />
+                    <button className="primary">شروع دوره</button>
+                  </form>
+                )}
+              </section>
               <section>
                 <h2>
                   {me.user.fullName} · {me.user.username}

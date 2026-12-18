@@ -1,3 +1,4 @@
+import {systemTerms} from "@/db/system-schema";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -78,7 +79,9 @@ export async function createCircle(input: {
   const now = timestamp();
   const id = crypto.randomUUID();
   await systemDb.transaction(async (tx) => {
+    const [term]=await tx.select().from(systemTerms).where(eq(systemTerms.isActive,true));
     await tx.insert(circles).values({
+      termId:input.kind==="event"?term?.id:parent.termId,
       id,
       parentId: parent.id,
       kind: input.kind,
@@ -765,8 +768,8 @@ export async function getCircleDetailForUser(actorId: string, circleId: string) 
 
   // Static bits and root association overview remain discoverable per §1.1 & §2.1,
   // while management/audit/member details strictly follow §6.1 & §6.2.
-  const canInspectFullDetails = perms.canView;
-  if (!canInspectFullDetails && chain.circle.kind !== "bit" && chain.circle.kind !== "association") {
+  const canInspectFullDetails = perms.canManageCircle;
+  if (!perms.canView && chain.circle.kind !== "bit" && chain.circle.kind !== "association") {
     throw new Error("دسترسی به جزئیات این Circle ندارید.");
   }
 
@@ -801,7 +804,7 @@ export async function getCircleDetailForUser(actorId: string, circleId: string) 
         ? systemDb
             .select()
             .from(eventTasks)
-            .where(eq(eventTasks.eventId, circleId))
+            .where(and(eq(eventTasks.eventId, circleId),isNull(eventTasks.deletedAt)))
         : Promise.resolve([]),
       canInspectFullDetails
         ? systemDb
@@ -833,7 +836,7 @@ export async function getCircleDetailForUser(actorId: string, circleId: string) 
       title: a.title,
       ownerTitle: ownerTitle(a),
     })),
-    children: childRows.map((c) => ({
+    children: (canInspectFullDetails?childRows:[]).map((c) => ({
       ...c,
       ownerTitle: ownerTitle(c),
       ownerName: userMap.get(c.ownerId)?.fullName ?? "",
@@ -854,7 +857,7 @@ export async function getCircleDetailForUser(actorId: string, circleId: string) 
           fullName: userMap.get(rm.userId)?.fullName ?? "",
         })),
     })),
-    tasks: taskRows.map((t) => ({
+    tasks: taskRows.filter(t=>!t.deletedAt).map((t) => ({
       ...t,
       assigneeName: t.assigneeId ? userMap.get(t.assigneeId)?.fullName ?? null : null,
     })),

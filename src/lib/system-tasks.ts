@@ -30,6 +30,7 @@ async function assertEventCircle(eventId: string) {
   if (eventCircle.kind !== "event" && eventCircle.kind !== "workgroup") {
     throw new Error("تسک فقط باید درون یک ایونت یا زیرحلقهٔ کاری تعریف شود.");
   }
+  if(eventCircle.status!=="active") throw Error("ایونت بسته است.");
   return eventCircle;
 }
 
@@ -90,10 +91,10 @@ export async function createEventTask(input: {
 
   if (input.parentTaskId) {
     const [parentTask] = await systemDb
-      .select({ id: eventTasks.id, eventId: eventTasks.eventId })
+      .select({ id: eventTasks.id, eventId: eventTasks.eventId,deletedAt:eventTasks.deletedAt,roleId:eventTasks.roleId })
       .from(eventTasks)
       .where(eq(eventTasks.id, input.parentTaskId));
-    if (!parentTask || parentTask.eventId !== eventCircle.id) {
+    if (!parentTask || parentTask.deletedAt || (!perms.canManageCircle && parentTask.roleId!==input.roleId) || parentTask.eventId !== eventCircle.id) {
       throw new Error("تسک والد متعلق به این ایونت نیست.");
     }
   }
@@ -178,7 +179,8 @@ export async function updateEventTask(input: {
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
 
   const perms = await getCirclePermissions(input.actorId, task.eventId);
   const canEdit =
@@ -193,6 +195,7 @@ export async function updateEventTask(input: {
   const nextDueAt = input.dueAt !== undefined ? input.dueAt : task.dueAt;
   const nextRoleId = input.roleId !== undefined ? input.roleId : task.roleId;
 
+  if(!perms?.canManageCircle && nextRoleId!==task.roleId) throw Error("مجوز تغییر نقش ندارید.");
   if (nextRoleId) {
     const [role] = await systemDb
       .select({ circleId: circleRoles.circleId })
@@ -238,7 +241,8 @@ export async function assignEventTask(input: {
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
   if (task.status === "completed" || task.status === "cancelled") {
     throw new Error("مسئول تسک تکمیل‌شده یا لغوشده قابل تغییر نیست.");
   }
@@ -247,6 +251,7 @@ export async function assignEventTask(input: {
   const canAssign =
     Boolean(perms?.canManageCircle) ||
     (Boolean(task.roleId) && Boolean(perms?.canManageRole(task.roleId!)));
+  if (canAssign && task.status==="paused") throw Error("ابتدا تسک را از سر بگیرید.");
   if (!canAssign) throw new Error("مجوز تغییر مسئول این تسک را ندارید.");
 
   if (input.assigneeId) {
@@ -328,20 +333,22 @@ export async function completeEventTask(input: { actorId: string; taskId: string
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
   if (task.status === "cancelled") {
     throw new Error("تسک لغوشده قابل تکمیل نیست.");
   }
   if (task.status === "unassigned" || !task.assigneeId) {
     throw new Error("تسک بدون مسئول قابل تکمیل نیست؛ ابتدا مسئول آن را تعیین کنید.");
   }
-  if (task.status === "completed") return;
+  if (task.status === "paused") throw Error("ابتدا تسک را از سر بگیرید.");
 
   const perms = await getCirclePermissions(input.actorId, task.eventId);
   const canComplete =
     task.assigneeId === input.actorId ||
     Boolean(perms?.canManageCircle) ||
     (Boolean(task.roleId) && Boolean(perms?.canManageRole(task.roleId!)));
+  if (canComplete && task.status==="completed") return;
   if (!canComplete) throw new Error("مجوز تکمیل این تسک را ندارید.");
 
   const now = timestamp();
@@ -386,17 +393,15 @@ export async function cancelEventTask(input: { actorId: string; taskId: string }
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
   if (task.status === "cancelled") return;
   if (task.status === "unassigned" || !task.assigneeId) {
     throw new Error("قید SQL اجازهٔ لغو تسک بدون مسئول را مستقیماً نمی‌دهد؛ برای ثبت وضعیت لغو، ابتدا مسئول را مشخص یا نگه‌داری کنید.");
   }
 
   const perms = await getCirclePermissions(input.actorId, task.eventId);
-  const canCancel =
-    Boolean(perms?.canManageCircle) ||
-    (Boolean(task.roleId) && Boolean(perms?.canManageRole(task.roleId!)));
-  if (!canCancel) {
+  if (!perms?.canManageCircle) {
     throw new Error("لغو تسک فقط توسط Owner مربوطه مجاز است.");
   }
 
@@ -434,7 +439,8 @@ export async function resumeEventTask(input: { actorId: string; taskId: string }
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
   if (task.status !== "paused") {
     throw new Error("فقط تسک‌های متوقف‌شده (Paused) قابل ازسرگیری هستند.");
   }
@@ -483,7 +489,8 @@ export async function submitTaskRequest(input: {
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
-  if (!task) throw new Error("تسک یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
   if (task.assigneeId !== input.actorId) {
     throw new Error("فقط مسئول فعلی تسک می‌تواند درخواست وقفه یا انصراف ثبت کند.");
   }
@@ -563,11 +570,12 @@ export async function resolveTaskRequest(input: {
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, reqRow.taskId));
-  if (!task) throw new Error("تسک مرتبط یافت نشد.");
+  if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
+  await assertEventCircle(task.eventId);
 
   const perms = await getCirclePermissions(input.actorId, task.eventId);
   const canResolve =
-    reqRow.reviewerId === input.actorId ||
+
     Boolean(perms?.canManageCircle) ||
     (Boolean(task.roleId) && Boolean(perms?.canManageRole(task.roleId!)));
   if (!canResolve) {
@@ -735,6 +743,8 @@ export async function listTasksForUser(
 
   return rows
     .filter((t) => {
+      const scope=circleMap.get(t.eventId);
+      if(t.deletedAt || !(scope?.permissions.canManageCircle || t.assigneeId===actorId || (scope?.isMember && t.roleId && scope.mentoredRoleIds.includes(t.roleId))))return false;
       if (filters?.status && t.status !== filters.status) return false;
       if (filters?.scope === "mine") return t.assigneeId === actorId;
       if (filters?.scope === "managed") {

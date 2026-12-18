@@ -39,7 +39,8 @@ export async function GET(
     if (!task) return jsonErr("تسک یافت نشد.", 404);
 
     const perms = await getCirclePermissions(user.id, task.eventId);
-    if (!perms?.canView && task.assigneeId !== user.id) {
+    const manages=perms?.canManageCircle||!!(task.roleId&&perms?.canManageRole(task.roleId));
+    if (task.deletedAt || !perms?.canView || (!manages && task.assigneeId !== user.id)) {
       return jsonErr("دسترسی به این تسک ندارید.", 403);
     }
 
@@ -70,16 +71,16 @@ export async function GET(
         ...task,
         assigneeName: task.assigneeId ? userMap.get(task.assigneeId) ?? null : null,
       },
-      subtasks: subtasks.map((st) => ({
+      subtasks: subtasks.filter(t=>!t.deletedAt&&(perms.canManageCircle||t.assigneeId===user.id||(t.roleId&&perms.canManageRole(t.roleId)))).map((st) => ({
         ...st,
         assigneeName: st.assigneeId ? userMap.get(st.assigneeId) ?? null : null,
       })),
-      assignments: assignments.map((a) => ({
+      assignments: (manages?assignments:[]).map((a) => ({
         ...a,
         assigneeName: userMap.get(a.assigneeId) ?? "",
         assignedByName: userMap.get(a.assignedById) ?? "",
       })),
-      requests: requests.map((r) => ({
+      requests: requests.filter(r=>manages||r.requesterId===user.id).map((r) => ({
         ...r,
         requesterName: userMap.get(r.requesterId) ?? "",
         reviewerName: userMap.get(r.reviewerId) ?? "",

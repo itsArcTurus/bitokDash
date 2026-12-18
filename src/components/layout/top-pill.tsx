@@ -115,7 +115,7 @@ export function TopPill({
 
         {/* Center: Date/Time + Quiet AI Status + Term + Notifications */}
         <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 h-9">
-          <span className="text-xs font-medium text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
+          <span className="hidden sm:inline text-xs font-medium text-[var(--ink-muted)] tabular-nums whitespace-nowrap">
             {clockText || "امروز"}
           </span>
 
@@ -167,7 +167,7 @@ export function TopPill({
                 aria-label="دوره فعال"
                 value={selectedTermId ?? ""}
                 onChange={(e) => setSelectedTermId(e.target.value)}
-                className="hidden md:block whitespace-nowrap shrink-0 bg-transparent text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] outline-none cursor-pointer pl-1"
+                className="max-w-24 md:max-w-44 whitespace-nowrap shrink-0 bg-transparent text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] outline-none cursor-pointer pl-1"
               >
                 {me.terms.map((t) => (
                   <option key={t.id} value={t.id}>

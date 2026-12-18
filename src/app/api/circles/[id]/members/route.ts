@@ -44,7 +44,7 @@ export async function GET(
       .where(eq(circleMemberships.circleId, id))
       .orderBy(desc(circleMemberships.joinedAt));
 
-    return jsonOk({ members: rows });
+    return jsonOk({ members: perms.canManageCircle?rows:rows.filter(r=>!r.leftAt).map(({userId,fullName})=>({userId,fullName})) });
   } catch (err) {
     return handleRouteError(err, "خطا در دریافت لیست اعضا.");
   }

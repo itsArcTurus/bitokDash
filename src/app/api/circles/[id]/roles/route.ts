@@ -48,7 +48,7 @@ export async function GET(
     const userMap = new Map(usersRows.map((u) => [u.id, u.fullName]));
 
     return jsonOk({
-      roles: roles.map((r) => ({
+      roles: roles.filter(r=>perms.canManageRole(r.id)||memberRows.some(m=>m.roleId===r.id&&!m.leftAt&&m.userId===user.id)).map((r) => ({
         ...r,
         mentorName: r.mentorId ? userMap.get(r.mentorId) ?? null : null,
         canManage: perms.canManageRole(r.id),

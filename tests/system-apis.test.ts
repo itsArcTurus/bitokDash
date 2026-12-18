@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 
 const testDbFile = join(tmpdir(), `bitok-system-apis-${crypto.randomUUID()}.db`);
@@ -141,6 +141,11 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     });
     expect(subId).toBeTruthy();
 
+    for(const [actor,count] of Object.entries({"sec":2,"head-zero":2,"coord-1":2,"mentor-1":2,"member-1":2,"member-2":0})){
+      expect(await tasksLib.listTasksForUser(actor,{eventId})).toHaveLength(count)
+    }
+    await expect(tasksLib.listTasksForUser("head-media",{eventId})).rejects.toThrow()
+    await expect(tasksLib.cancelEventTask({ actorId: "mentor-1", taskId })).rejects.toThrow()
     // Regular member cannot cancel task (§7.6)
     await expect(
       tasksLib.cancelEventTask({ actorId: "member-1", taskId })
@@ -373,4 +378,30 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     const peerConv = convAfter.conversations.find((c) => c.peer.id === "member-1");
     expect(peerConv?.unreadCount).toBe(0);
   });
+
+  it("restricts term transitions to the secretary and keeps previous events in their own term",async()=>{
+    const auth=await import("../src/lib/system-auth")
+    const {POST}=await import("../src/app/api/terms/route")
+    const mock=vi.spyOn(auth,"getCurrentSystemUser")
+    const start=async(id:string,name:string)=>{
+      const [user]=await db.select().from(schema.systemUsers).where(eq(schema.systemUsers.id,id))
+      mock.mockResolvedValue(user)
+      return POST(new Request("http://localhost/api/terms",{method:"POST",body:JSON.stringify({name})}))
+    }
+    try{
+      for(const id of ["member-1","mentor-1","coord-1","head-zero"])expect((await start(id,"first")).status).toBe(403)
+      const first=await start("sec","first")
+      expect(first.status).toBe(201)
+      const {id}=await first.json()
+      const [bit]=await db.select().from(schema.circles).where(eq(schema.circles.slug,"zerobit"))
+      const eventId=await structure.createCircle({actorId:"head-zero",parentId:bit.id,ownerId:"coord-1",kind:"event",title:"ایونت دوره اول"})
+      expect((await start("sec","second")).status).toBe(201)
+      expect((await start("sec","first")).status).toBe(409)
+      const terms=await db.select().from(schema.systemTerms)
+      expect(terms.filter(t=>t.isActive).map(t=>t.name)).toEqual(["second"])
+      expect(terms.find(t=>t.id===id)?.endDate).toBeTruthy()
+      const [event]=await db.select().from(schema.circles).where(eq(schema.circles.id,eventId))
+      expect(event.termId).toBe(id)
+    }finally{mock.mockRestore()}
+  })
 });

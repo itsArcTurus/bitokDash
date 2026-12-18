@@ -4,7 +4,6 @@ import {
   circleMemberships,
   circleRoles,
   circles,
-  eventTasks,
   systemAiSettings,
   systemUsers,
 } from "@/db/system-schema";
@@ -147,26 +146,8 @@ export async function buildDecomposeContextFromV2Db(opts: {
             .from(circleRoles)
             .where(inArray(circleRoles.circleId, scopeCircleIds))
         : Promise.resolve([]),
-      systemDb
-        .select({
-          id: eventTasks.id,
-          eventId: eventTasks.eventId,
-          title: eventTasks.title,
-          status: eventTasks.status,
-        })
-        .from(eventTasks)
-        .where(
-          targetCircle.kind === "event" || targetCircle.kind === "workgroup"
-            ? eq(eventTasks.eventId, targetCircle.id)
-            : inArray(eventTasks.eventId, scopeCircleIds)
-        ),
-      systemDb
-        .select({
-          assigneeId: eventTasks.assigneeId,
-          status: eventTasks.status,
-        })
-        .from(eventTasks)
-        .where(inArray(eventTasks.status, ["in_progress", "paused"])),
+      listTasksForUser(opts.actorId).then(rows=>rows.filter(t=>scopeCircleIds.includes(t.eventId))),
+      listTasksForUser(opts.actorId,{scope:"managed"}).then(rows=>rows.filter(t=>scopeCircleIds.includes(t.eventId)&&["in_progress","paused"].includes(t.status))),
     ]);
 
   const activeUserMap = new Map(activeUsers.map((u) => [u.id, u.fullName]));

@@ -52,7 +52,7 @@ export async function createCollaboration(input: {
     getCirclePermissions(input.actorId, eventCircle.id),
     getCirclePermissions(input.actorId, reqBit.id),
   ]);
-  if (!eventPerms?.canManageCircle && !reqBitPerms?.canManageCircle) {
+  if (eventCircle.parentId!==reqBit.id || (!eventPerms?.canManageCircle && !reqBitPerms?.canManageCircle)) {
     throw new Error("مجوز ثبت همکاری برای این ایونت یا بیت را ندارید.");
   }
 
@@ -135,7 +135,7 @@ export async function listCollaborationsForUser(
 ) {
   const visible = await getVisibleCirclesForUser(actorId);
   const viewableIds = new Set(
-    visible.filter((v) => v.permissions.canView).map((v) => v.circle.id)
+    visible.filter((v) => v.permissions.canManageCircle).map((v) => v.circle.id)
   );
 
   const [rows, usersRows, allCircles] = await Promise.all([
@@ -143,7 +143,7 @@ export async function listCollaborationsForUser(
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
       .from(systemUsers),
-    systemDb.select({ id: circles.id, title: circles.title }).from(circles),
+    systemDb.select({ id: circles.id, title: circles.title,termId:circles.termId }).from(circles),
   ]);
 
   const userMap = new Map(usersRows.map((u) => [u.id, u.fullName]));
@@ -160,14 +160,15 @@ export async function listCollaborationsForUser(
         return false;
       }
       return (
-        viewableIds.has(c.eventId) ||
+        c.representativeId===actorId || viewableIds.has(c.eventId) ||
         viewableIds.has(c.requestingBitId) ||
         viewableIds.has(c.providingBitId)
       );
     })
     .map((c) => ({
       ...c,
-      eventTitle: circleMap.get(c.eventId) ?? "",
+      termId:allCircles.find(a=>a.id===c.eventId)?.termId,
+ eventTitle: circleMap.get(c.eventId) ?? "",
       requestingBitTitle: circleMap.get(c.requestingBitId) ?? "",
       providingBitTitle: circleMap.get(c.providingBitId) ?? "",
       representativeName: c.representativeId
