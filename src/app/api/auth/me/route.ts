@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
   systemAiSettings,
+  systemDirectMessages,
   systemNotifications,
   taskRequests,
 } from "@/db/system-schema";
@@ -15,7 +16,7 @@ export async function GET() {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
-  const [root, visibleEntries, unreadRows, pendingReqRows, aiRow] =
+  const [root, visibleEntries, unreadRows, unreadMsgRows, pendingReqRows, aiRow] =
     await Promise.all([
       getAssociationRoot(),
       getVisibleCirclesForUser(user.id),
@@ -26,6 +27,15 @@ export async function GET() {
           and(
             eq(systemNotifications.recipientId, user.id),
             isNull(systemNotifications.readAt)
+          )
+        ),
+      systemDb
+        .select({ count: sql<number>`count(*)` })
+        .from(systemDirectMessages)
+        .where(
+          and(
+            eq(systemDirectMessages.recipientId, user.id),
+            eq(systemDirectMessages.isRead, false)
           )
         ),
       systemDb
@@ -68,6 +78,7 @@ export async function GET() {
       : null,
     isSecretary,
     unreadNotificationsCount: Number(unreadRows[0]?.count ?? 0),
+    unreadMessagesCount: Number(unreadMsgRows[0]?.count ?? 0),
     pendingReviewRequestsCount: Number(pendingReqRows[0]?.count ?? 0),
     aiStatus: {
       connected: aiConnected,

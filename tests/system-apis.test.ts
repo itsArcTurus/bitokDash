@@ -16,6 +16,8 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
   let tasksLib: typeof import("../src/lib/system-tasks");
   let collabsLib: typeof import("../src/lib/system-collaborations");
   let notifLib: typeof import("../src/lib/system-notifications");
+  let meetingsLib: typeof import("../src/lib/system-meetings");
+  let messagesLib: typeof import("../src/lib/system-messages");
   let v2Ai: typeof import("../src/lib/ai/v2-context");
   let rootId: string;
 
@@ -26,6 +28,8 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     tasksLib = await import("../src/lib/system-tasks");
     collabsLib = await import("../src/lib/system-collaborations");
     notifLib = await import("../src/lib/system-notifications");
+    meetingsLib = await import("../src/lib/system-meetings");
+    messagesLib = await import("../src/lib/system-messages");
     v2Ai = await import("../src/lib/ai/v2-context");
 
     await client.execute("PRAGMA foreign_keys = ON");
@@ -327,5 +331,46 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     expect(
       secAiCtx.context.members.some((m) => m.id === "media-member")
     ).toBe(true);
+  });
+
+  it("supports circle meetings (with RSVP/notifications) and direct messages between active users", async () => {
+    const startsAt = new Date(Date.now() + 86400000).toISOString();
+    const meetingId = await meetingsLib.createMeeting({
+      actorId: "sec",
+      title: "جلسه هفتگی شورا",
+      location: "اتاق انجمن",
+      startsAt,
+      durationMinutes: 90,
+      audienceType: "core_circle",
+      circleId: rootId,
+    });
+    expect(meetingId).toBeTruthy();
+
+    await meetingsLib.updateOrRsvpMeeting({
+      actorId: "head-zero",
+      meetingId,
+      rsvpStatus: "accepted",
+    });
+
+    const headMeetings = await meetingsLib.listMeetingsForUser("head-zero");
+    const found = headMeetings.find((m) => m.id === meetingId);
+    expect(found).toBeDefined();
+    expect(found?.myStatus).toBe("accepted");
+
+    // Direct messages
+    await messagesLib.sendDirectMessage({
+      actorId: "member-1",
+      peerId: "coord-1",
+      content: "سلام، فایل پوستر آماده است.",
+    });
+    const convBefore = await messagesLib.listConversationsForUser("coord-1");
+    expect(convBefore.totalUnread).toBeGreaterThanOrEqual(1);
+
+    const thread = await messagesLib.getThreadWithPeer("coord-1", "member-1");
+    expect(thread.messages.some((m) => m.content.includes("پوستر"))).toBe(true);
+
+    const convAfter = await messagesLib.listConversationsForUser("coord-1");
+    const peerConv = convAfter.conversations.find((c) => c.peer.id === "member-1");
+    expect(peerConv?.unreadCount).toBe(0);
   });
 });

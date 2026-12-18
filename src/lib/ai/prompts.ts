@@ -51,7 +51,7 @@ const COMMAND_SYSTEM_PROMPT = `تو مسیریاب دستورات (Command Route
 ۱. "create_meeting": کاربر می‌خواهد جلسه یا نشست ست کند («جلسه»، «میتینگ»، «نشست»). فیلدهای title، bitName، location، startsAtHint و missingFields (به فارسی) را استخراج کن.
 ۲. "create_project": کاربر از یک رویداد، مسابقه، کارگاه، کمپین، هکاتون، جشنواره یا پروژه چندمرحله‌ای با چند کار/بیت صحبت می‌کند. فیلدهای goal، bitName، tagName و missingFields (به فارسی) را استخراج کن.
 ۳. "create_task": کاربر یک کار مشخص و منفرد را می‌گوید (مثلاً «طراحی پوستر کارگاه»، «ارسال نامه رزرو سالن»). فیلدهای title (عنوان عملیاتی کوتاه)، bitName (متناسب با شرح وظایف بیت‌ها)، assigneeName (فقط از فهرست اعضا یا null)، tagName (در صورت اشاره)، priority ("low" | "normal" | "high") و missingFields را استخراج کن.
-۴. "navigate": کاربر قصد رفتن به یکی از بخش‌های سامانه را دارد (/, /circles, /tasks, /requests, /collaborations, /notifications, /settings).
+۴. "navigate": کاربر قصد رفتن به یکی از بخش‌های سامانه را دارد (/, /circles, /tasks, /requests, /collaborations, /calendar, /meetings, /messages, /notifications, /settings).
 
 قواعد سخت‌گیرانه:
 - bitName، assigneeName و tagName فقط باید دقیقاً از فهرست‌های ارائه‌شده انتخاب شوند یا null باشند؛ هرگز نام جدید نساز.

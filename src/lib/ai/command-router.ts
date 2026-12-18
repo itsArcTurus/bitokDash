@@ -186,20 +186,26 @@ export function heuristicCommandParse(
     };
   }
 
-  if (/خانه|داشبورد|دایره|بیت|رویداد|ایونت|تسک|درخواست|همکاری|اعلان|تنظیمات/i.test(normQuery) && q.length < 35) {
-    const path = /درخواست|وقفه|انصراف/.test(normQuery)
-      ? "/requests"
-      : /همکاری/.test(normQuery)
-        ? "/collaborations"
-        : /اعلان/.test(normQuery)
-          ? "/notifications"
-          : /تنظیمات/.test(normQuery)
-            ? "/settings"
-            : /تسک/.test(normQuery)
-              ? "/tasks"
-              : /خانه|داشبورد/.test(normQuery)
-                ? "/"
-                : "/circles";
+  if (/خانه|داشبورد|دایره|بیت|رویداد|ایونت|تسک|درخواست|همکاری|تقویم|چت|پیام|جلسه|میتینگ|اعلان|تنظیمات/i.test(normQuery) && q.length < 35) {
+    const path = /تقویم/.test(normQuery)
+      ? "/calendar"
+      : /چت|پیام/.test(normQuery)
+        ? "/messages"
+        : /جلسه|میتینگ/.test(normQuery)
+          ? "/meetings"
+          : /درخواست|وقفه|انصراف/.test(normQuery)
+            ? "/requests"
+            : /همکاری/.test(normQuery)
+              ? "/collaborations"
+              : /اعلان/.test(normQuery)
+                ? "/notifications"
+                : /تنظیمات/.test(normQuery)
+                  ? "/settings"
+                  : /تسک/.test(normQuery)
+                    ? "/tasks"
+                    : /خانه|داشبورد/.test(normQuery)
+                      ? "/"
+                      : "/circles";
     return {
       intent: "navigate",
       confidence: "heuristic",

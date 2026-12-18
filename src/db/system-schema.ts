@@ -1,4 +1,4 @@
-import { check, index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 // V2 schema. The old schema remains isolated until its UI and API routes are replaced.
@@ -156,3 +156,43 @@ export const systemAiSettings = sqliteTable("system_ai_settings", {
   updatedById: text("updated_by_id").references(() => systemUsers.id),
   updatedAt: text("updated_at").notNull(),
 });
+
+export const systemMeetings = sqliteTable("system_meetings", {
+  id: text("id").primaryKey(),
+  circleId: text("circle_id").references(() => circles.id),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  location: text("location").notNull().default(""),
+  startsAt: text("starts_at").notNull(),
+  durationMinutes: integer("duration_minutes").notNull().default(60),
+  audienceType: text("audience_type", {
+    enum: ["association", "core_circle", "circle", "custom"],
+  }).notNull().default("association"),
+  createdById: text("created_by_id").notNull().references(() => systemUsers.id),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [
+  index("system_meetings_starts_idx").on(table.startsAt),
+  index("system_meetings_circle_idx").on(table.circleId),
+]);
+
+export const systemMeetingAttendees = sqliteTable("system_meeting_attendees", {
+  meetingId: text("meeting_id").notNull().references(() => systemMeetings.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => systemUsers.id),
+  status: text("status", { enum: ["invited", "accepted", "declined"] }).notNull().default("invited"),
+}, (table) => [
+  primaryKey({ columns: [table.meetingId, table.userId] }),
+  index("system_meeting_att_user_idx").on(table.userId),
+]);
+
+export const systemDirectMessages = sqliteTable("system_direct_messages", {
+  id: text("id").primaryKey(),
+  senderId: text("sender_id").notNull().references(() => systemUsers.id),
+  recipientId: text("recipient_id").notNull().references(() => systemUsers.id),
+  content: text("content").notNull(),
+  isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  index("system_dm_pair_idx").on(table.senderId, table.recipientId, table.createdAt),
+  index("system_dm_recipient_read_idx").on(table.recipientId, table.isRead),
+]);
