@@ -117,9 +117,7 @@ export function LoginClient({
         >
           <div>
             <div className="flex items-center gap-2.5 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-white font-bold text-base">
-                ب
-              </div>
+              <span className="bitok-logo" style={{width:56,height:56}}/>
               <div>
                 <h1 className="text-lg font-bold text-[var(--ink-primary)]">
                   سامانه مدیریت انجمن بیتوک

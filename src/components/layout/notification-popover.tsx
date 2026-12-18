@@ -26,8 +26,9 @@ export function NotificationPopover() {
       const res = await fetch("/api/notifications", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setItems(data.notifications ?? []);
-      setUnreadCount(data.unreadCount ?? 0);
+      const rows = data.notifications.map((n:NotificationItem & {readAt:string|null})=>({...n,isRead:!!n.readAt}));
+      setItems(rows);
+      setUnreadCount(rows.filter((n:NotificationItem)=>!n.isRead).length);
     } catch {
       // ignore transient
     }
@@ -86,12 +87,12 @@ export function NotificationPopover() {
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
                   >
                     <CheckCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    خوانده شد همه
+                    خواندن همه
                   </button>
                 )}
               </div>
 
-              <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-hairline)]">
+              <Link href="/requests" onClick={()=>setOpen(false)} className="block p-3 text-sm text-[var(--accent)]">درخواست‌های من و منتظر بررسی</Link><div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-hairline)]">
                 {items.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
                     هیچ اعلان جدیدی ندارید.

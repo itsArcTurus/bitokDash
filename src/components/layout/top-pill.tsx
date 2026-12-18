@@ -59,25 +59,8 @@ export function TopPill({
     return () => clearInterval(timer);
   }, []);
 
-  const roleSummary = me?.permissions.isSecretary
-    ? "دبیر انجمن"
-    : (me?.permissions.coordinatedBitIds.length ?? 0) > 0
-      ? "کوردینیتور بیت"
-      : me?.permissions.isCoreCircle
-        ? "عضو حلقه اصلی"
-        : (me?.permissions.mentorTagIds?.length ?? 0) > 0 ||
-            (me?.permissions.mentorBitIds.length ?? 0) > 0
-          ? "منتور تخصصی"
-          : (me?.permissions.memberBitIds.length ?? 0) > 0
-            ? "عضو بیت"
-            : "عضو عادی";
-
-  const canUseAi = Boolean(
-    me?.permissions.isSecretary ||
-      (me?.permissions.coordinatedBitIds.length ?? 0) > 0 ||
-      (me?.permissions.mentorTagIds?.length ?? 0) > 0
-  );
-
+  const roleSummary = me?.permissions.isSecretary ? "دبیر انجمن" : me?.circles.filter(c=>c.isDirectOwner || c.mentoredRoleIds.length).map(c=>(c.isDirectOwner && c.kind==="bit"?"سرپرست ":c.isDirectOwner && c.kind==="event"?"هماهنگ‌کننده ":"منتور ")+c.title).join("، ") || "عضو";
+  const canUseAi = true;
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     router.replace("/login");
@@ -92,9 +75,7 @@ export function TopPill({
             href="/"
             className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-hover)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[var(--ink-primary)] text-[var(--bg-surface)] text-xs font-bold">
-              ب
-            </span>
+            <span className="bitok-logo" role="img" aria-label="بیتوک"/>
             <span className="text-[13px] font-bold text-[var(--ink-primary)] hidden sm:inline">
               {me?.association.name ?? "بیتوک"}
             </span>
@@ -170,7 +151,7 @@ export function TopPill({
               <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden sm:block" />
               <button
                 type="button"
-                onClick={onOpenAskAi}
+                aria-label="از AI بپرس" onClick={onOpenAskAi}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
               >
                 <Sparkles className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
@@ -298,7 +279,7 @@ export function TopPill({
                       onClick={() => setProfileOpen(false)}
                       className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors"
                     >
-                      <span>تنظیمات، کلید AI و دعوت‌نامه</span>
+                      <span>تنظیمات و پروفایل</span>
                       <Settings className="h-4 w-4 text-[var(--ink-muted)]" strokeWidth={1.75} />
                     </Link>
 

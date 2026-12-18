@@ -39,7 +39,9 @@ export interface AppAssociation {
   role: "secretary" | "core_member" | "member";
 }
 
+export type Circle = {id:string;title:string;description:string;kind:string;parentId:string|null;ownerId:string;status:string;isMember:boolean;isDirectOwner:boolean;mentoredRoleIds:string[];permissions:{canView:boolean;canManageCircle:boolean}}
 export interface AppMeContext {
+  circles: Circle[];
   user: {
     id: string;
     username: string;
@@ -116,7 +118,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (!res.ok) return;
-      const data: AppMeContext = await res.json();
+      const raw = await res.json();
+      const circles: Circle[] = raw.circles ?? [];
+      const bits = circles.filter(c=>c.kind==="bit");
+      const data: AppMeContext = {...raw,circles,user:{...raw.user,avatarColor:"#55349a"},association:{...raw.association,name:raw.association?.title || "بیتوک"},associations:[],terms:raw.terms??[],bits:bits.map(c=>({...c,name:c.title})),members:[],permissions:{isSecretary:raw.isSecretary,coordinatedBitIds:bits.filter(c=>c.isDirectOwner).map(c=>c.id),memberBitIds:bits.filter(c=>c.isMember).map(c=>c.id),mentorBitIds:[],mentorTagIds:circles.flatMap(c=>c.mentoredRoleIds)}};
       setMe(data);
       setSelectedTermId((prev) => {
         if (prev && data.terms.some((t) => t.id === prev)) return prev;
