@@ -243,7 +243,7 @@ export async function buildDecomposeContextFromV2Db(opts: {
 }
 
 export async function buildV2CommandContext(actorId: string) {
-  const [allCircles, activeUsers, memberships] = await Promise.all([
+  const [allCircles, activeUsers, memberships, isSec] = await Promise.all([
     systemDb.select().from(circles),
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
@@ -253,6 +253,7 @@ export async function buildV2CommandContext(actorId: string) {
       .select({ circleId: circleMemberships.circleId, userId: circleMemberships.userId })
       .from(circleMemberships)
       .where(isNull(circleMemberships.leftAt)),
+    isSystemSecretary(actorId),
   ]);
 
   const bits: GroundedBit[] = allCircles
@@ -266,25 +267,49 @@ export async function buildV2CommandContext(actorId: string) {
   );
 
   const circleMap = new Map(allCircles.map((c) => [c.id, c]));
+  const visibleCircleIds = new Set<string>();
+  for (const c of allCircles) {
+    if (isSec || memberSet.has(c.id)) {
+      visibleCircleIds.add(c.id);
+      continue;
+    }
+    const ancestors = [];
+    let pid = c.parentId;
+    while (pid) {
+      const p = circleMap.get(pid);
+      if (!p) break;
+      ancestors.push(p);
+      pid = p.parentId;
+    }
+    if (isAncestorOwner(actorId, c, ancestors)) {
+      visibleCircleIds.add(c.id);
+    }
+  }
+
   const events = allCircles
-    .filter((c) => (c.kind === "event" || c.kind === "workgroup") && c.status === "active")
-    .filter((ev) => {
-      if (memberSet.has(ev.id)) return true;
-      const ancestors = [];
-      let pid = ev.parentId;
-      while (pid) {
-        const p = circleMap.get(pid);
-        if (!p) break;
-        ancestors.push(p);
-        pid = p.parentId;
-      }
-      return isAncestorOwner(actorId, ev, ancestors);
-    })
+    .filter(
+      (c) =>
+        (c.kind === "event" || c.kind === "workgroup") &&
+        c.status === "active" &&
+        visibleCircleIds.has(c.id)
+    )
     .map((ev) => ({ id: ev.id, name: ev.title }));
+
+  const scopedUserIds = new Set<string>([actorId]);
+  if (isSec) {
+    for (const u of activeUsers) scopedUserIds.add(u.id);
+  } else {
+    for (const m of memberships) {
+      if (visibleCircleIds.has(m.circleId)) scopedUserIds.add(m.userId);
+    }
+    for (const c of allCircles) {
+      if (visibleCircleIds.has(c.id)) scopedUserIds.add(c.ownerId);
+    }
+  }
 
   return {
     bits,
-    members: activeUsers,
+    members: activeUsers.filter((u) => scopedUserIds.has(u.id)),
     tags: events,
   };
 }

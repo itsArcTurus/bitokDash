@@ -328,13 +328,13 @@ describe("AI Command Router", () => {
     expect(meeting.data.missingFields).toEqual([]);
 
     const nav = heuristicCommandParse(
-      "رفتن به گزارش‌ها",
+      "رفتن به درخواست‌ها",
       SAMPLE_BITS,
       SAMPLE_MEMBERS,
       SAMPLE_TAGS
     );
     expect(nav.intent).toBe("navigate");
-    expect(nav.data.path).toBe("/reports");
+    expect(nav.data.path).toBe("/requests");
 
     const arabicWorkshop = heuristicCommandParse(
       "برگزاري كارگاه گيت",

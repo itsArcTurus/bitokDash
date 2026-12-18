@@ -765,24 +765,30 @@ export async function listRequestsForUser(
   const taskIds = Array.from(new Set(rows.map((r) => r.taskId)));
   if (taskIds.length === 0) return [];
 
-  const [taskRows, userRows, circleRows] = await Promise.all([
+  const [taskRows, userRows, visibleCircles] = await Promise.all([
     systemDb.select().from(eventTasks).where(inArray(eventTasks.id, taskIds)),
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
       .from(systemUsers),
-    systemDb.select({ id: circles.id, title: circles.title }).from(circles),
+    getVisibleCirclesForUser(actorId),
   ]);
 
   const taskMap = new Map(taskRows.map((t) => [t.id, t]));
   const userMap = new Map(userRows.map((u) => [u.id, u.fullName]));
-  const circleMap = new Map(circleRows.map((c) => [c.id, c.title]));
+  const circleMap = new Map(visibleCircles.map((v) => [v.circle.id, v]));
 
   return rows
     .filter((r) => {
       if (opts?.status && r.status !== opts.status) return false;
-      if (opts?.role === "reviewer") return r.reviewerId === actorId;
+      const task = taskMap.get(r.taskId);
+      const circleEntry = task ? circleMap.get(task.eventId) : undefined;
+      const isAncestorManager = Boolean(circleEntry?.permissions.canManageCircle);
+
+      if (opts?.role === "reviewer") {
+        return r.reviewerId === actorId || isAncestorManager;
+      }
       if (opts?.role === "requester") return r.requesterId === actorId;
-      return r.reviewerId === actorId || r.requesterId === actorId;
+      return r.reviewerId === actorId || r.requesterId === actorId || isAncestorManager;
     })
     .map((r) => {
       const task = taskMap.get(r.taskId);
@@ -790,7 +796,7 @@ export async function listRequestsForUser(
         ...r,
         taskTitle: task?.title ?? "",
         eventId: task?.eventId ?? "",
-        eventTitle: task ? circleMap.get(task.eventId) ?? "" : "",
+        eventTitle: task ? circleMap.get(task.eventId)?.circle.title ?? "" : "",
         requesterName: userMap.get(r.requesterId) ?? "",
         reviewerName: userMap.get(r.reviewerId) ?? "",
       };

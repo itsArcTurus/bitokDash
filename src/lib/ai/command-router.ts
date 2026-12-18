@@ -186,20 +186,20 @@ export function heuristicCommandParse(
     };
   }
 
-  if (/داشبورد|گزارش|اعضا|تنظیمات|سطل|بیت|تگ/i.test(normQuery) && q.length < 35) {
-    const path = /داشبورد/.test(normQuery)
-      ? "/dashboard"
-      : /گزارش/.test(normQuery)
-        ? "/reports"
-        : /اعضا/.test(normQuery)
-          ? "/members"
+  if (/خانه|داشبورد|دایره|بیت|رویداد|ایونت|تسک|درخواست|همکاری|اعلان|تنظیمات/i.test(normQuery) && q.length < 35) {
+    const path = /درخواست|وقفه|انصراف/.test(normQuery)
+      ? "/requests"
+      : /همکاری/.test(normQuery)
+        ? "/collaborations"
+        : /اعلان/.test(normQuery)
+          ? "/notifications"
           : /تنظیمات/.test(normQuery)
             ? "/settings"
-            : /سطل/.test(normQuery)
-              ? "/trash"
-              : /تگ|رویداد/.test(normQuery)
-                ? "/tags"
-                : "/bits";
+            : /تسک/.test(normQuery)
+              ? "/tasks"
+              : /خانه|داشبورد/.test(normQuery)
+                ? "/"
+                : "/circles";
     return {
       intent: "navigate",
       confidence: "heuristic",
