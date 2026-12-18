@@ -147,8 +147,7 @@ select option {
   display: inline-block;
   width: 32px;
   height: 32px;
-  background: white url("/icon.png") center/contain no-repeat;
-  border-radius: 7px;
+  background: url("/icon.png") center/contain no-repeat;
   flex: none;
 }
 .bitok-search,
@@ -283,7 +282,7 @@ select option {
 .bk .welcome .bitok-logo {
   width: 64px;
   height: 64px;
-  border-radius: 14px;
+  filter: brightness(0) invert(1);
 }
 .bk .meter {
   height: 7px;

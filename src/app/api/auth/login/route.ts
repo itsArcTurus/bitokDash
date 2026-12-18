@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { systemDb } from "@/db/system-db";
+import { logSystemDatabaseError, systemDb } from "@/db/system-db";
 import { systemUsers } from "@/db/system-schema";
 import {
   createSystemSessionToken,
@@ -51,7 +51,8 @@ export async function POST(req: Request) {
         isActive: user.isActive,
       },
     });
-  } catch {
-    return jsonErr("خطا در ورود به سامانه.", 500);
+  } catch (error) {
+    logSystemDatabaseError("Login", error);
+    return jsonErr("ورود موقتاً در دسترس نیست. دوباره تلاش کنید.", 503);
   }
 }

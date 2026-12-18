@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { systemDb } from "@/db/system-db";
+import { logSystemDatabaseError, systemDb } from "@/db/system-db";
 import {
   systemTerms,
   systemAiSettings,
@@ -14,7 +14,7 @@ import {
   getVisibleCirclesForUser,
 } from "@/lib/system-permissions";
 
-export async function GET() {
+async function getProfile() {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
@@ -108,4 +108,13 @@ export async function GET() {
         permissions: e.permissions,
       })),
   });
+}
+
+export async function GET() {
+  try {
+    return await getProfile();
+  } catch (error) {
+    logSystemDatabaseError("Load profile", error);
+    return jsonErr("اطلاعات حساب موقتاً در دسترس نیست.", 503);
+  }
 }

@@ -110,7 +110,7 @@ npm.cmd run build
 
 ## دیپلوی رایگان روی Vercel + Turso + هوش مصنوعی رایگان
 
-1. برای دیتابیس سامانه، متغیرهای `SYSTEM_DATABASE_URL` و `SYSTEM_DATABASE_AUTH_TOKEN` را تنظیم کنید.
+1. برای دیتابیس سامانه، متغیرهای `SYSTEM_DATABASE_URL` و `SYSTEM_DATABASE_AUTH_TOKEN` را در محیط Production تنظیم کنید. اگر از اتصال Turso در Vercel استفاده می‌کنید، زوج `TURSO_DATABASE_URL` و `TURSO_AUTH_TOKEN` هم پذیرفته می‌شود. هر دو مقدار باید به همان دیتابیس مهاجرت‌یافته تعلق داشته باشند. پس از تغییر متغیرها یک استقرار تازه انجام دهید.
 2. پیش از استقرار، پس از بررسی مقصد و تهیهٔ پشتیبان، `npm run db:migrate` را جداگانه اجرا کنید. اجرای مجدد تاریخچهٔ `__bitok_system_migrations` را بررسی می‌کند. برای تست زندهٔ مدل با ورودی ساختگی از `npm run ai:check` استفاده کنید. پاسخ آفلاین باعث شکست این تست می‌شود.
 3. **کلید رایگان هوش مصنوعی (اختیاری):**
    - **حالت پیشنهادی:** دریافت کلید رایگان `GEMINI_API_KEY` از Google AI Studio با `AI_PROVIDER="gemini"`.

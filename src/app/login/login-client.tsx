@@ -75,6 +75,8 @@ export function LoginClient({
         return;
       }
       router.replace(inviteToken ? "/invite/" + inviteToken : "/");
+    } catch {
+      showToast("ارتباط با سامانه برقرار نشد. دوباره تلاش کنید.", "error");
     } finally {
       setSubmitting(false);
     }
