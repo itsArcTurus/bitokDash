@@ -8,14 +8,23 @@ import {
   systemAiSettings,
   systemUsers,
 } from "@/db/system-schema";
-import type { AiConfigOverride, GroundedBit, GroundedContext } from "./types";
+import type {
+  AiConfigOverride,
+  AskAiContext,
+  GroundedBit,
+  GroundedContext,
+} from "./types";
 import { compactContextData } from "./context-builder";
+import { formatJalali } from "../jalali";
+import { listMeetingsForUser } from "../system-meetings";
 import {
   getAssociationRoot,
   getCircleChain,
+  getVisibleCirclesForUser,
   isSystemSecretary,
 } from "../system-permissions";
 import { isAncestorOwner } from "../system-rules";
+import { listRequestsForUser, listTasksForUser } from "../system-tasks";
 
 export async function getV2AiConfigOverride(): Promise<AiConfigOverride | undefined> {
   try {
@@ -311,5 +320,145 @@ export async function buildV2CommandContext(actorId: string) {
     bits,
     members: activeUsers.filter((u) => scopedUserIds.has(u.id)),
     tags: events,
+  };
+}
+
+export async function buildV2AssistantContext(opts: {
+  actorId: string;
+  actorFullName: string;
+  focusedCircleId?: string;
+  focusedTaskId?: string;
+}): Promise<AskAiContext> {
+  const now = new Date();
+  const [
+    isSec,
+    visibleEntries,
+    tasksList,
+    pendingRequests,
+    meetingsList,
+    activeUsers,
+    activeMemberships,
+  ] = await Promise.all([
+    isSystemSecretary(opts.actorId),
+    getVisibleCirclesForUser(opts.actorId),
+    listTasksForUser(opts.actorId),
+    listRequestsForUser(opts.actorId, { status: "pending" }),
+    listMeetingsForUser(opts.actorId, { from: now.toISOString() }),
+    systemDb
+      .select({ id: systemUsers.id, fullName: systemUsers.fullName })
+      .from(systemUsers)
+      .where(eq(systemUsers.isActive, true)),
+    systemDb
+      .select({ circleId: circleMemberships.circleId, userId: circleMemberships.userId })
+      .from(circleMemberships)
+      .where(isNull(circleMemberships.leftAt)),
+  ]);
+
+  const userMap = new Map(activeUsers.map((u) => [u.id, u.fullName]));
+  const visibleMap = new Map(visibleEntries.map((v) => [v.circle.id, v]));
+
+  const accessibleCircles = visibleEntries
+    .filter((v) => v.permissions.canView)
+    .map((v) => ({
+      id: v.circle.id,
+      title: v.circle.title,
+      kind: v.circle.kind,
+      status: v.circle.status,
+      ownerName: userMap.get(v.circle.ownerId) ?? "",
+      canManage: v.permissions.canManageCircle,
+    }));
+
+  const sortedTasks = [...tasksList].sort((a, b) => {
+    const aFocus =
+      a.id === opts.focusedTaskId || a.eventId === opts.focusedCircleId ? 1 : 0;
+    const bFocus =
+      b.id === opts.focusedTaskId || b.eventId === opts.focusedCircleId ? 1 : 0;
+    if (aFocus !== bFocus) return bFocus - aFocus;
+    const aMine = a.assigneeId === opts.actorId ? 1 : 0;
+    const bMine = b.assigneeId === opts.actorId ? 1 : 0;
+    return bMine - aMine;
+  });
+
+  const compactTasks = sortedTasks.slice(0, 35).map((t) => {
+    const entry = visibleMap.get(t.eventId);
+    const canManage = Boolean(
+      entry?.permissions.canManageCircle ||
+        (t.roleId && entry?.mentoredRoleIds.includes(t.roleId))
+    );
+    const canComplete = canManage || t.assigneeId === opts.actorId;
+    return {
+      id: t.id,
+      title: t.title,
+      description: t.description.slice(0, 140),
+      status: t.status,
+      eventId: t.eventId,
+      eventTitle: t.eventTitle,
+      roleId: t.roleId,
+      assigneeId: t.assigneeId,
+      assigneeName: t.assigneeName,
+      dueAt: t.dueAt,
+      canManage,
+      canComplete,
+    };
+  });
+
+  // Ground active members per circle where user can manage or focus
+  const membersByCircle: Record<string, Array<{ id: string; fullName: string }>> = {};
+  const memberTargetCircleIds = new Set<string>();
+  for (const c of accessibleCircles) {
+    if (c.canManage || c.id === opts.focusedCircleId) {
+      memberTargetCircleIds.add(c.id);
+    }
+  }
+  for (const t of compactTasks) {
+    if (t.canManage || t.id === opts.focusedTaskId) {
+      memberTargetCircleIds.add(t.eventId);
+    }
+  }
+
+  for (const cid of memberTargetCircleIds) {
+    const entry = visibleMap.get(cid);
+    const ids = new Set<string>();
+    if (entry?.circle.ownerId && userMap.has(entry.circle.ownerId)) {
+      ids.add(entry.circle.ownerId);
+    }
+    for (const m of activeMemberships) {
+      if (m.circleId === cid && userMap.has(m.userId)) {
+        ids.add(m.userId);
+      }
+    }
+    membersByCircle[cid] = Array.from(ids).map((id) => ({
+      id,
+      fullName: userMap.get(id) ?? "",
+    }));
+  }
+
+  return {
+    userId: opts.actorId,
+    userFullName: opts.actorFullName,
+    isSecretary: isSec,
+    todayIso: now.toISOString().slice(0, 10),
+    todayJalali: formatJalali(now, "long"),
+    focusedCircleId: opts.focusedCircleId,
+    focusedTaskId: opts.focusedTaskId,
+    circles: accessibleCircles.slice(0, 25),
+    tasks: compactTasks,
+    membersByCircle,
+    pendingRequests: pendingRequests.slice(0, 15).map((r) => ({
+      id: r.id,
+      taskId: r.taskId,
+      taskTitle: r.taskTitle,
+      kind: r.kind,
+      reason: r.reason.slice(0, 120),
+      requesterName: r.requesterName,
+      reviewerId: r.reviewerId,
+    })),
+    upcomingMeetings: meetingsList.slice(0, 10).map((m) => ({
+      id: m.id,
+      title: m.title,
+      startsAt: m.startsAt,
+      location: m.location,
+      circleTitle: m.circleTitle,
+    })),
   };
 }

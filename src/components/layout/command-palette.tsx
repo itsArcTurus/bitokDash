@@ -84,10 +84,12 @@ export function CommandPalette({
   open,
   onClose,
   onOpenAiStudio,
+  onOpenAskAi,
 }: {
   open: boolean;
   onClose: () => void;
   onOpenAiStudio?: (prefillGoal?: string, prefillBitId?: string | null) => void;
+  onOpenAskAi?: (initialMessage?: string) => void;
 }) {
   const router = useRouter();
   const { me, selectedTermId, switchAssociation } = useApp();
@@ -300,6 +302,11 @@ export function CommandPalette({
           return;
         }
         const missing = (result.data?.missingFields ?? []) as string[];
+        if (result.intent === "ask_ai" || result.intent === "decompose_task") {
+          onClose();
+          onOpenAskAi?.(result.data?.question || trimmed);
+          return;
+        }
         if (result.intent === "create_project") {
           onClose();
           onOpenAiStudio?.(result.data?.goal || trimmed, result.data?.bitId ?? null);
@@ -340,7 +347,7 @@ export function CommandPalette({
         setAiRouting(false);
       }
     },
-    [aiRouting, creatableBits, onClose, onOpenAiStudio, router, showToast]
+    [aiRouting, creatableBits, onClose, onOpenAiStudio, onOpenAskAi, router, showToast]
   );
 
   const items = useMemo<PaletteItem[]>(() => {

@@ -92,13 +92,20 @@ export interface ValidationReport {
 }
 
 export interface AiCommandResponse {
-  intent: "create_meeting" | "create_project" | "create_task" | "navigate";
+  intent:
+    | "create_meeting"
+    | "create_project"
+    | "create_task"
+    | "navigate"
+    | "ask_ai"
+    | "decompose_task";
   confidence: "llm" | "heuristic";
   summary: string;
   usage?: AiUsage;
   data: {
     title?: string;
     goal?: string;
+    question?: string;
     bitId?: string | null;
     bitName?: string | null;
     assigneeId?: string | null;
@@ -111,4 +118,131 @@ export interface AiCommandResponse {
     path?: string;
     missingFields?: string[];
   };
+}
+
+export type ProposedAiAction =
+  | {
+      id: string;
+      type: "create_subtasks";
+      label: string;
+      taskId: string;
+      taskTitle: string;
+      subtasks: Array<{
+        title: string;
+        description?: string;
+        assigneeId?: string | null;
+        assigneeName?: string | null;
+      }>;
+    }
+  | {
+      id: string;
+      type: "create_tasks";
+      label: string;
+      eventId: string;
+      eventTitle: string;
+      tasks: Array<{
+        title: string;
+        description?: string;
+        assigneeId?: string | null;
+        assigneeName?: string | null;
+      }>;
+    }
+  | {
+      id: string;
+      type: "assign_task";
+      label: string;
+      taskId: string;
+      taskTitle: string;
+      assigneeId: string | null;
+      assigneeName: string | null;
+    }
+  | {
+      id: string;
+      type: "complete_task";
+      label: string;
+      taskId: string;
+      taskTitle: string;
+    }
+  | {
+      id: string;
+      type: "submit_request";
+      label: string;
+      taskId: string;
+      taskTitle: string;
+      kind: "pause" | "withdrawal";
+      reason: string;
+    }
+  | {
+      id: string;
+      type: "navigate";
+      label: string;
+      path: string;
+    };
+
+export interface AskAiCircleSummary {
+  id: string;
+  title: string;
+  kind: "association" | "bit" | "event" | "workgroup";
+  status: "active" | "completed" | "archived";
+  ownerName: string;
+  canManage: boolean;
+}
+
+export interface AskAiTaskSummary {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  eventId: string;
+  eventTitle: string;
+  roleId: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  dueAt: string | null;
+  canManage: boolean;
+  canComplete: boolean;
+}
+
+export interface AskAiMemberSummary {
+  id: string;
+  fullName: string;
+}
+
+export interface AskAiContext {
+  userId: string;
+  userFullName: string;
+  isSecretary: boolean;
+  todayIso: string;
+  todayJalali: string;
+  focusedCircleId?: string;
+  focusedTaskId?: string;
+  circles: AskAiCircleSummary[];
+  tasks: AskAiTaskSummary[];
+  membersByCircle: Record<string, AskAiMemberSummary[]>;
+  pendingRequests: Array<{
+    id: string;
+    taskId: string;
+    taskTitle: string;
+    kind: "pause" | "withdrawal";
+    reason: string;
+    requesterName: string;
+    reviewerId: string;
+  }>;
+  upcomingMeetings: Array<{
+    id: string;
+    title: string;
+    startsAt: string;
+    location: string;
+    circleTitle: string | null;
+  }>;
+}
+
+export interface AskAiResult {
+  source: "gemini" | "openai_compatible" | "fallback";
+  model?: string;
+  answer: string;
+  proposedActions: ProposedAiAction[];
+  usage?: AiUsage;
+  warnings?: string[];
+  errorDetail?: string;
 }

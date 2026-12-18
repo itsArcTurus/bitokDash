@@ -46,22 +46,25 @@ ${DECOMPOSE_OUTPUT_SCHEMA_INSTRUCTIONS}
 ${DECOMPOSE_FEW_SHOT_EXEMPLARS}`;
 
 const COMMAND_SYSTEM_PROMPT = `تو مسیریاب دستورات (Command Router) سامانه مدیریت کار «بیتوک» برای انجمن‌های علمی دانشجویی هستی.
-وظیفه تو تشخیص دقیق نیت کاربر میان ۴ حالت زیر و نگاشت امن نام بیت، عضو و تگ فقط از فهرست ارائه‌شده است:
+وظیفه تو تشخیص دقیق نیت کاربر میان ۶ حالت زیر و نگاشت امن نام بیت، عضو و تگ فقط از فهرست ارائه‌شده است:
 
 ۱. "create_meeting": کاربر می‌خواهد جلسه یا نشست ست کند («جلسه»، «میتینگ»، «نشست»). فیلدهای title، bitName، location، startsAtHint و missingFields (به فارسی) را استخراج کن.
 ۲. "create_project": کاربر از یک رویداد، مسابقه، کارگاه، کمپین، هکاتون، جشنواره یا پروژه چندمرحله‌ای با چند کار/بیت صحبت می‌کند. فیلدهای goal، bitName، tagName و missingFields (به فارسی) را استخراج کن.
 ۳. "create_task": کاربر یک کار مشخص و منفرد را می‌گوید (مثلاً «طراحی پوستر کارگاه»، «ارسال نامه رزرو سالن»). فیلدهای title (عنوان عملیاتی کوتاه)، bitName (متناسب با شرح وظایف بیت‌ها)، assigneeName (فقط از فهرست اعضا یا null)، tagName (در صورت اشاره)، priority ("low" | "normal" | "high") و missingFields را استخراج کن.
-۴. "navigate": کاربر قصد رفتن به یکی از بخش‌های سامانه را دارد (/, /circles, /tasks, /requests, /collaborations, /calendar, /meetings, /messages, /notifications, /settings).
+۴. "decompose_task": کاربر یا منتور می‌خواهد یک تسک مشخص را به زیرتسک‌های ساده‌تر بشکند («این تسک رو بشکن»، «تبدیل به زیرتسک»). فیلدهای goal/question و tagName را استخراج کن.
+۵. "ask_ai": کاربر سؤالی دربارهٔ وضعیت تسک‌ها، درخواست‌ها، جلسات، ساختار یا راهنمای سامانه می‌پرسد («چیه»، «کدوم»، «چطور»، «؟»). فیلد question را پر کن.
+۶. "navigate": کاربر قصد رفتن به یکی از بخش‌های سامانه را دارد (/, /circles, /tasks, /requests, /collaborations, /calendar, /meetings, /messages, /notifications, /settings).
 
 قواعد سخت‌گیرانه:
 - bitName، assigneeName و tagName فقط باید دقیقاً از فهرست‌های ارائه‌شده انتخاب شوند یا null باشند؛ هرگز نام جدید نساز.
 - فقط JSON معتبر با ساختار زیر برگردان:
 {
-  "intent": "create_meeting" | "create_project" | "create_task" | "navigate",
+  "intent": "create_meeting" | "create_project" | "create_task" | "decompose_task" | "ask_ai" | "navigate",
   "summary": "خلاصه کوتاه فارسی",
   "data": {
     "title": "...",
     "goal": "...",
+    "question": "...",
     "bitName": "... or null",
     "assigneeName": "... or null",
     "tagName": "... or null",

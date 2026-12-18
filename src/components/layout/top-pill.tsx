@@ -28,7 +28,11 @@ const DEMO_ROLES = [
   { username: "niloofar", label: "نیلوفر راد (عضو انجمن)" },
 ];
 
-export function TopPill() {
+export function TopPill({
+  onOpenAskAi,
+}: {
+  onOpenAskAi?: () => void;
+} = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const {
@@ -158,6 +162,20 @@ export function TopPill() {
                 )}
                 <span>{me.aiStatus.connected ? "AI متصل" : "AI غیرمتصل"}</span>
               </Link>
+            </>
+          )}
+
+          {me && onOpenAskAi && (
+            <>
+              <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden sm:block" />
+              <button
+                type="button"
+                onClick={onOpenAskAi}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+              >
+                <Sparkles className="h-3 w-3 text-[var(--accent)]" strokeWidth={1.75} />
+                <span>از AI بپرس</span>
+              </button>
             </>
           )}
 

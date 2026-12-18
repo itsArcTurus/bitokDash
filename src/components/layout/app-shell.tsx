@@ -8,12 +8,15 @@ import { CommandPalette } from "./command-palette";
 import { useApp } from "@/components/providers/app-context";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
 import { AiDecomposeModal } from "@/components/tasks/ai-decompose-modal";
+import { AskAiModal } from "@/components/ai/ask-ai-modal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { loading, me } = useApp();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [askAiOpen, setAskAiOpen] = useState(false);
+  const [askAiInitialMsg, setAskAiInitialMsg] = useState<string>("");
   const [aiPrefillGoal, setAiPrefillGoal] = useState<string>("");
   const [aiPrefillBitId, setAiPrefillBitId] = useState<string | null>(null);
 
@@ -30,7 +33,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] flex flex-col">
-      <TopPill />
+      <TopPill
+        onOpenAskAi={() => {
+          setAskAiInitialMsg("");
+          setAskAiOpen(true);
+        }}
+      />
       <main className="flex-1 px-4 pt-6 pb-24 lg:px-8 max-w-[1380px] w-full mx-auto">
         {loading || !me ? <DashboardSkeleton /> : children}
       </main>
@@ -42,6 +50,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           setAiPrefillGoal(prefillGoal ?? "");
           setAiPrefillBitId(prefillBitId ?? null);
           setAiOpen(true);
+        }}
+        onOpenAskAi={(initialMessage) => {
+          setAskAiInitialMsg(initialMessage ?? "");
+          setAskAiOpen(true);
+        }}
+      />
+      <AskAiModal
+        open={askAiOpen}
+        initialMessage={askAiInitialMsg}
+        onClose={() => {
+          setAskAiOpen(false);
+          setAskAiInitialMsg("");
         }}
       />
       <AiDecomposeModal

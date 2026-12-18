@@ -14,6 +14,7 @@ export type { AiCommandResponse } from "./types";
 const CommandDataSchema = z.object({
   title: z.string().nullable().optional(),
   goal: z.string().nullable().optional(),
+  question: z.string().nullable().optional(),
   bitName: z.string().nullable().optional(),
   assigneeName: z.string().nullable().optional(),
   tagName: z.string().nullable().optional(),
@@ -28,7 +29,14 @@ const CommandDataSchema = z.object({
  * Zod schema validated by the AI SDK structured output layer for `/api/ai/command`.
  */
 export const CommandSchema = z.object({
-  intent: z.enum(["create_meeting", "create_project", "create_task", "navigate"]),
+  intent: z.enum([
+    "create_meeting",
+    "create_project",
+    "create_task",
+    "decompose_task",
+    "ask_ai",
+    "navigate",
+  ]),
   summary: z.string().trim().min(1),
   data: CommandDataSchema,
 });
@@ -133,6 +141,36 @@ export function heuristicCommandParse(
     (m) => m.fullName
   );
   const matchedTag = findMentionedItem(normQuery, tags, (t) => t.name);
+
+  if (/تسک.*بشکن|بشکن.*زیرتسک|ساده‌تر بشکن|تقسیم این تسک/i.test(normQuery)) {
+    return {
+      intent: "decompose_task",
+      confidence: "heuristic",
+      summary: "تشخیص: شکستن تسک به زیرتسک‌های ساده‌تر",
+      data: {
+        question: q,
+        bitId: matchedBit?.id ?? null,
+        bitName: matchedBit?.name ?? null,
+        tagId: matchedTag?.id ?? null,
+        tagName: matchedTag?.name ?? null,
+      },
+    };
+  }
+
+  if (/[؟?]$/.test(q) || /^(چیه|چطور|کدوم|وضعیت|چه تسک|کی|چند تا)\b/i.test(normQuery)) {
+    return {
+      intent: "ask_ai",
+      confidence: "heuristic",
+      summary: "تشخیص: پرسش از دستیار هوشمند",
+      data: {
+        question: q,
+        bitId: matchedBit?.id ?? null,
+        bitName: matchedBit?.name ?? null,
+        tagId: matchedTag?.id ?? null,
+        tagName: matchedTag?.name ?? null,
+      },
+    };
+  }
 
   if (/جلسه|میتینگ|meeting|نشست/i.test(normQuery)) {
     const missing: string[] = [];
@@ -291,6 +329,7 @@ export async function routeAiCommand(
 
   const title = trimOptional(raw.data.title);
   const goal = trimOptional(raw.data.goal);
+  const question = trimOptional(raw.data.question);
   const location = trimOptional(raw.data.location);
   const startsAtHint = trimOptional(raw.data.startsAtHint);
   const path = sanitizeInternalPath(raw.data.path);
@@ -307,6 +346,7 @@ export async function routeAiCommand(
     data: {
       ...(title ? { title } : {}),
       ...(goal ? { goal } : {}),
+      ...(question ? { question } : {}),
       bitId: matchedBit?.id ?? null,
       bitName: matchedBit?.name ?? null,
       assigneeId: matchedMember?.id ?? null,
