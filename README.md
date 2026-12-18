@@ -68,12 +68,11 @@
 2. **ایجاد فایل محیطی:**
    فایل `.env.example` را به `.env.local` کپی کنید (برای اجرای لوکال مقادیر پیش‌فرض آماده هستند و نیاز به سرویس خارجی نیست).
 
-3. **ساخت جدول‌های دیتابیس محلی (`local.db`) و ثبت داده‌های نمونه بیتوک:**
+3. **ساخت جدول‌های سامانه در `system.db`**
    ```bash
-   npx.cmd drizzle-kit push --force
-   npm.cmd run db:seed
+   npm.cmd run db:migrate
    ```
-   *(برای ریست کامل داده‌های نمونه از `npx.cmd tsx src/db/seed.ts --reset` استفاده کنید.)*
+   این فرمان فقط مایگریشن‌های ثبت‌نشده را اعمال می‌کند. برای پایگاه موجود بدون سابقهٔ مایگریشن، ابتدا نسخهٔ پشتیبان بگیرید و نسخهٔ اسکیما را تطبیق دهید. بیلد هیچ داده‌ای ایجاد نمی‌کند.
 
 4. **اجرای سرور توسعه:**
    ```bash
@@ -111,14 +110,8 @@ npm.cmd run build
 
 ## دیپلوی رایگان روی Vercel + Turso + هوش مصنوعی رایگان
 
-1. **ساخت دیتابیس رایگان در Turso:**
-   - در [turso.tech](https://turso.tech) یک دیتابیس رایگان بسازید و `TURSO_DATABASE_URL` و `TURSO_AUTH_TOKEN` را دریافت کنید.
-2. **همگام‌سازی اسکیما روی Turso:**
-   - متغیرهای `DATABASE_URL` و `TURSO_AUTH_TOKEN` را موقتاً ست کنید و اجرا کنید:
-     ```bash
-     npx.cmd drizzle-kit push
-     npm.cmd run db:seed
-     ```
+1. برای دیتابیس سامانه، متغیرهای `SYSTEM_DATABASE_URL` و `SYSTEM_DATABASE_AUTH_TOKEN` را تنظیم کنید.
+2. پیش از استقرار، پس از بررسی مقصد و تهیهٔ پشتیبان، `npm run db:migrate` را جداگانه اجرا کنید. اجرای مجدد تاریخچهٔ `__bitok_system_migrations` را بررسی می‌کند. برای تست زندهٔ مدل با ورودی ساختگی از `npm run ai:check` استفاده کنید. پاسخ آفلاین باعث شکست این تست می‌شود.
 3. **کلید رایگان هوش مصنوعی (اختیاری):**
    - **حالت پیشنهادی:** دریافت کلید رایگان `GEMINI_API_KEY` از Google AI Studio با `AI_PROVIDER="gemini"`.
    - **حالت جایگزین (Groq / OpenRouter):** مقداردهی `AI_PROVIDER="openai"`, `AI_BASE_URL`, `AI_API_KEY` و `AI_MODEL`.
@@ -126,8 +119,8 @@ npm.cmd run build
 4. **تنظیم Environment Variables در Vercel:**
    | متغیر | توضیح |
    |---|---|
-   | `TURSO_DATABASE_URL` | آدرس `libsql://...` دیتابیس Turso |
-   | `TURSO_AUTH_TOKEN` | توکن دسترسی Turso |
+   | `SYSTEM_DATABASE_URL` | آدرس `libsql://...` دیتابیس Turso |
+   | `SYSTEM_DATABASE_AUTH_TOKEN` | توکن دسترسی Turso |
    | `JWT_SECRET` | یک رشته تصادفی طولانی برای امضای نشست‌ها |
    | `AI_PROVIDER` | `gemini` یا `openai` |
    | `GEMINI_API_KEY` | کلید API رایگان Gemini (در صورت استفاده از Gemini) |

@@ -162,8 +162,8 @@ model {
       }
 
       dbBootstrap = module 'DB Bootstrap & Seeding' {
-        technology 'src/db/init-on-build.ts, seed.ts'
-        description 'Initializes schema on build and seeds demo/production data'
+        technology 'src/db/migrate-system.ts, seed.ts'
+        description 'Runs explicit system migrations separately from builds and legacy seeds'
       }
     }
 

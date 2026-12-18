@@ -40,7 +40,7 @@
 4. **Data Access Layer (`src/db/*`)**
    - `index.ts`: اتصال سینگلتون `@libsql/client` + Drizzle ORM.
    - `schema.ts`: ۱۸ جدول نرمال‌شده با Foreign Key و Indexهای هدفمند (`associations`, `terms`, `users`, `association_memberships`, `bits`, `bit_memberships`, `invite_links`, `tags`, `tasks`, `task_tags`, `subtasks`, `comments`, `notifications`, `audit_logs`, `ai_settings`, `direct_messages`, `task_dependencies`, `meetings`, `meeting_attendees`).
-   - `init-on-build.ts`, `seed.ts`, `seed-production.ts`.
+   - `migrate-system.ts`, `seed.ts`, `seed-production.ts`.
 
 ---
 
