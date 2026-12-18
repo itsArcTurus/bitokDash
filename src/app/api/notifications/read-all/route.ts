@@ -1,21 +1,32 @@
-import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { notifications } from "@/db/schema";
-import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
+import { z } from "zod";
+import {
+  getCurrentSystemUser,
+  jsonErr,
+  jsonOk,
+} from "@/lib/system-auth";
+import { markNotificationsRead } from "@/lib/system-notifications";
 
-export async function POST() {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+const ReadBodySchema = z
+  .object({
+    ids: z.array(z.string().min(1)).optional(),
+  })
+  .optional();
 
-  await db
-    .update(notifications)
-    .set({ isRead: true })
-    .where(
-      and(
-        eq(notifications.associationId, ctx.association.id),
-        eq(notifications.userId, ctx.user.id)
-      )
-    );
+export async function POST(req: Request) {
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
+  let ids: string[] | undefined;
+  try {
+    const text = await req.text();
+    if (text.trim()) {
+      const parsed = ReadBodySchema.safeParse(JSON.parse(text));
+      if (parsed.success) ids = parsed.data?.ids;
+    }
+  } catch {
+    // Allow empty POST body to mark all read
+  }
+
+  await markNotificationsRead(user.id, ids);
   return jsonOk({ ok: true });
 }

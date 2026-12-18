@@ -146,3 +146,13 @@ export const systemAudit = sqliteTable("system_audit", {
   afterJson: text("after_json"),
   createdAt: text("created_at").notNull(),
 }, (table) => [index("system_audit_circle_idx").on(table.circleId, table.createdAt)]);
+
+export const systemAiSettings = sqliteTable("system_ai_settings", {
+  id: text("id").primaryKey(),
+  provider: text("provider", { enum: ["gemini", "openai"] }).notNull().default("gemini"),
+  apiKey: text("api_key").notNull().default(""),
+  baseUrl: text("base_url").notNull().default(""),
+  model: text("model").notNull().default(""),
+  updatedById: text("updated_by_id").references(() => systemUsers.id),
+  updatedAt: text("updated_at").notNull(),
+});

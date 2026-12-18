@@ -1,13 +1,14 @@
-import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { users } from "@/db/schema";
+import { systemDb } from "@/db/system-db";
+import { systemUsers } from "@/db/system-schema";
 import {
-  createSessionToken,
-  setSessionCookie,
+  createSystemSessionToken,
+  jsonErr,
+  jsonOk,
+  setSystemSessionCookie,
   verifyPassword,
-} from "@/lib/auth";
+} from "@/lib/system-auth";
 
 const LoginSchema = z.object({
   username: z.string().trim().min(1),
@@ -16,45 +17,41 @@ const LoginSchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "نام کاربری و رمز عبور الزامی است." },
-        { status: 400 }
-      );
+      return jsonErr("نام کاربری و رمز عبور الزامی است.", 400);
     }
 
-    const [user] = await db
+    const [user] = await systemDb
       .select()
-      .from(users)
-      .where(eq(users.username, parsed.data.username.toLowerCase()));
+      .from(systemUsers)
+      .where(
+        and(
+          eq(systemUsers.username, parsed.data.username.toLowerCase()),
+          eq(systemUsers.isActive, true)
+        )
+      );
 
     if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
-      return NextResponse.json(
-        { error: "نام کاربری یا رمز عبور اشتباه است." },
-        { status: 401 }
-      );
+      return jsonErr("نام کاربری یا رمز عبور اشتباه است.", 401);
     }
 
-    const token = await createSessionToken({
+    const token = await createSystemSessionToken({
       userId: user.id,
       username: user.username,
     });
-    await setSessionCookie(token);
+    await setSystemSessionCookie(token);
 
-    return NextResponse.json({
+    return jsonOk({
       user: {
         id: user.id,
         username: user.username,
         fullName: user.fullName,
-        mustChangePassword: user.mustChangePassword,
+        isActive: user.isActive,
       },
     });
   } catch {
-    return NextResponse.json(
-      { error: "خطا در ورود به سامانه." },
-      { status: 500 }
-    );
+    return jsonErr("خطا در ورود به سامانه.", 500);
   }
 }

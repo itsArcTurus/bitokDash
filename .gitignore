@@ -17,6 +17,10 @@ local.db
 local.db-journal
 local.db-wal
 local.db-shm
+system.db
+system.db-journal
+system.db-wal
+system.db-shm
 .env
 .env.local
 .env*.local

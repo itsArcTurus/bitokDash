@@ -28,7 +28,7 @@ import type {
   DrillLeafTask,
   DrillNode,
   PowerBiTree,
-} from "@/app/api/analytics/powerbi/route";
+} from "@/lib/powerbi-types";
 
 export function PowerBiDrilldown({
   tree,

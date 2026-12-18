@@ -36,7 +36,7 @@ import type { DrilldownFilter } from "@/components/dashboard/kpi-pulse-strip";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { toPersianDigits } from "@/lib/jalali";
 import type { MemberWorkloadRow } from "@/lib/workload-analytics";
-import type { PowerBiTree } from "@/app/api/analytics/powerbi/route";
+import type { PowerBiTree } from "@/lib/powerbi-types";
 
 interface DashboardResponse {
   roleView:

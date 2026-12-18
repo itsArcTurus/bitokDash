@@ -15,6 +15,13 @@
       "when": 1797609227684,
       "tag": "0001_young_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797610237412,
+      "tag": "0002_unique_quicksilver",
+      "breakpoints": true
     }
   ]
 }

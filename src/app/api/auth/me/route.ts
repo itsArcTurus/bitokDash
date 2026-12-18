@@ -1,134 +1,94 @@
-import { and, asc, eq, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { systemDb } from "@/db/system-db";
 import {
-  aiSettings,
-  associationMemberships,
-  bitMemberships,
-  bits,
-  directMessages,
-  users,
-} from "@/db/schema";
-import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
+  systemAiSettings,
+  systemNotifications,
+  taskRequests,
+} from "@/db/system-schema";
+import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
+import {
+  getAssociationRoot,
+  getVisibleCirclesForUser,
+} from "@/lib/system-permissions";
 
 export async function GET() {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
-  const assocBits = await db
-    .select()
-    .from(bits)
-    .where(eq(bits.associationId, ctx.association.id));
+  const [root, visibleEntries, unreadRows, pendingReqRows, aiRow] =
+    await Promise.all([
+      getAssociationRoot(),
+      getVisibleCirclesForUser(user.id),
+      systemDb
+        .select({ count: sql<number>`count(*)` })
+        .from(systemNotifications)
+        .where(
+          and(
+            eq(systemNotifications.recipientId, user.id),
+            isNull(systemNotifications.readAt)
+          )
+        ),
+      systemDb
+        .select({ count: sql<number>`count(*)` })
+        .from(taskRequests)
+        .where(
+          and(
+            eq(taskRequests.reviewerId, user.id),
+            eq(taskRequests.status, "pending")
+          )
+        ),
+      systemDb
+        .select()
+        .from(systemAiSettings)
+        .limit(1)
+        .then((r) => r[0] ?? null)
+        .catch(() => null),
+    ]);
 
-  const assocMembers = await db
-    .select({
-      id: users.id,
-      username: users.username,
-      fullName: users.fullName,
-      avatarColor: users.avatarColor,
-      associationRole: associationMemberships.role,
-      joinedAt: associationMemberships.joinedAt,
-    })
-    .from(associationMemberships)
-    .innerJoin(users, eq(users.id, associationMemberships.userId))
-    .where(eq(associationMemberships.associationId, ctx.association.id))
-    .orderBy(asc(associationMemberships.joinedAt));
+  const isSecretary = Boolean(root && root.ownerId === user.id);
 
-  const allBitMemberships = await db
-    .select({
-      bitId: bitMemberships.bitId,
-      userId: bitMemberships.userId,
-      role: bitMemberships.role,
-    })
-    .from(bitMemberships)
-    .innerJoin(bits, eq(bits.id, bitMemberships.bitId))
-    .where(eq(bits.associationId, ctx.association.id));
-
-  // AI API key connection status
   let aiConnected = false;
   let aiProvider: "gemini" | "openai" =
     process.env.AI_PROVIDER === "openai" ? "openai" : "gemini";
   let aiSource: "db" | "env" | "none" = "none";
 
-  try {
-    const [aiRow] = await db
-      .select()
-      .from(aiSettings)
-      .where(eq(aiSettings.associationId, ctx.association.id));
-
-    if (aiRow?.apiKey?.trim()) {
-      aiConnected = true;
-      aiProvider = aiRow.provider;
-      aiSource = "db";
-    } else if (
-      process.env.GEMINI_API_KEY?.trim() ||
-      process.env.AI_API_KEY?.trim()
-    ) {
-      aiConnected = true;
-      aiSource = "env";
-    }
-  } catch {
-    if (
-      process.env.GEMINI_API_KEY?.trim() ||
-      process.env.AI_API_KEY?.trim()
-    ) {
-      aiConnected = true;
-      aiSource = "env";
-    }
-  }
-
-  // Unread direct messages count
-  let unreadMessagesCount = 0;
-  try {
-    const [unreadRow] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(directMessages)
-      .where(
-        and(
-          eq(directMessages.associationId, ctx.association.id),
-          eq(directMessages.recipientId, ctx.user.id),
-          eq(directMessages.isRead, false)
-        )
-      );
-    unreadMessagesCount = Number(unreadRow?.count ?? 0);
-  } catch {
-    unreadMessagesCount = 0;
+  if (aiRow?.apiKey?.trim()) {
+    aiConnected = true;
+    aiProvider = aiRow.provider;
+    aiSource = "db";
+  } else if (process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim()) {
+    aiConnected = true;
+    aiSource = "env";
   }
 
   return jsonOk({
-    user: ctx.user,
-    association: ctx.association,
-    associations: ctx.associations,
-    terms: ctx.terms,
-    activeTerm: ctx.activeTerm,
-    demoSwitcherEnabled: process.env.ENABLE_DEMO_SWITCHER === "true",
+    user,
+    association: root
+      ? { id: root.id, title: root.title, description: root.description, ownerId: root.ownerId }
+      : null,
+    isSecretary,
+    unreadNotificationsCount: Number(unreadRows[0]?.count ?? 0),
+    pendingReviewRequestsCount: Number(pendingReqRows[0]?.count ?? 0),
     aiStatus: {
       connected: aiConnected,
       provider: aiProvider,
       source: aiSource,
     },
-    unreadMessagesCount,
-    permissions: {
-      associationRole: ctx.permissions.associationRole,
-      isSecretary: ctx.permissions.isSecretary,
-      isCoreCircle: ctx.permissions.isCoreCircle,
-      coordinatedBitIds: ctx.permissions.coordinatedBitIds,
-      memberBitIds: ctx.permissions.memberBitIds,
-      mentorBitIds: ctx.permissions.mentorBitIds,
-      mentorTagIds: ctx.permissions.mentorTagIds,
-      coreCircleUserIds: ctx.permissions.coreCircleUserIds,
-      canViewAssociationOverview: ctx.permissions.canViewAssociationOverview,
-      canViewAllTasks: ctx.permissions.canViewAllTasks,
-      canViewMeetings: ctx.permissions.canViewMeetings,
-      canManageBits: ctx.permissions.canManageBits,
-      canManageTerms: ctx.permissions.canManageTerms,
-      canManageInvites: ctx.permissions.canManageInvites,
-      canViewAnyWorkload: ctx.permissions.canViewAnyWorkload,
-      canCreateAnyMeeting: ctx.permissions.canCreateAnyMeeting,
-    },
-    bits: assocBits,
-    members: assocMembers.map((m) => ({
-      ...m,
-      bitRoles: allBitMemberships.filter((bm) => bm.userId === m.id),
-    })),
+    circles: visibleEntries
+      .filter(
+        (e) =>
+          e.permissions.canView ||
+          e.circle.kind === "association" ||
+          e.circle.kind === "bit"
+      )
+      .map((e) => ({
+        ...e.circle,
+        ownerTitle: e.ownerTitle,
+        isDirectOwner: e.isDirectOwner,
+        isAncestorOwner: e.isAncestorOwner,
+        isMember: e.isMember,
+        mentoredRoleIds: e.mentoredRoleIds,
+        permissions: e.permissions,
+      })),
   });
 }

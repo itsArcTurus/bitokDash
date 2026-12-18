@@ -1,0 +1,331 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+
+const testDbFile = join(tmpdir(), `bitok-system-apis-${crypto.randomUUID()}.db`);
+process.env.SYSTEM_DATABASE_URL = `file:${testDbFile.replaceAll("\\", "/")}`;
+const migrationDir = new URL("../drizzle-system/", import.meta.url);
+
+describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
+  let client: (typeof import("../src/db/system-db"))["systemClient"];
+  let db: (typeof import("../src/db/system-db"))["systemDb"];
+  let schema: typeof import("../src/db/system-schema");
+  let structure: typeof import("../src/lib/system-structure");
+  let tasksLib: typeof import("../src/lib/system-tasks");
+  let collabsLib: typeof import("../src/lib/system-collaborations");
+  let notifLib: typeof import("../src/lib/system-notifications");
+  let v2Ai: typeof import("../src/lib/ai/v2-context");
+  let rootId: string;
+
+  beforeAll(async () => {
+    ({ systemClient: client, systemDb: db } = await import("../src/db/system-db"));
+    schema = await import("../src/db/system-schema");
+    structure = await import("../src/lib/system-structure");
+    tasksLib = await import("../src/lib/system-tasks");
+    collabsLib = await import("../src/lib/system-collaborations");
+    notifLib = await import("../src/lib/system-notifications");
+    v2Ai = await import("../src/lib/ai/v2-context");
+
+    await client.execute("PRAGMA foreign_keys = ON");
+    for (const name of readdirSync(migrationDir)
+      .filter((file) => file.endsWith(".sql"))
+      .sort()) {
+      const migration = readFileSync(new URL(name, migrationDir), "utf8");
+      for (const statement of migration
+        .split("--> statement-breakpoint")
+        .map((part) => part.trim())
+        .filter(Boolean)) {
+        await client.execute(statement);
+      }
+    }
+
+    const now = new Date().toISOString();
+    for (const u of [
+      { id: "sec", name: "دبیر" },
+      { id: "head-zero", name: "هد زیروبیت" },
+      { id: "head-media", name: "هد رسانه" },
+      { id: "coord-1", name: "کوردینیتور ۱" },
+      { id: "mentor-1", name: "منتور ۱" },
+      { id: "member-1", name: "عضو ۱" },
+      { id: "member-2", name: "عضو ۲" },
+      { id: "media-member", name: "عضو رسانه" },
+    ]) {
+      await client.execute({
+        sql: "INSERT INTO system_users (id, username, password_hash, full_name, created_at) VALUES (?, ?, ?, ?, ?)",
+        args: [u.id, u.id, "hash", u.name, now],
+      });
+    }
+
+    const { bootstrapAssociation } = await import("../src/db/system-bootstrap");
+    rootId = await bootstrapAssociation({
+      secretaryId: "sec",
+      headIds: {
+        bitmedia: "head-media",
+        bitchallenge: "head-zero",
+        bitlearn: "head-zero",
+        bitroad: "head-zero",
+        bitalk: "head-zero",
+        zerobit: "head-zero",
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await client?.close();
+  });
+
+  it("enforces event-only tasks, nearest reviewer routing, pause/withdrawal decisions, and owner-only cancellation", async () => {
+    const allCircles = await db.select().from(schema.circles);
+    const zeroBit = allCircles.find((c) => c.slug === "zerobit")!;
+
+    // Cannot create task directly on association or bit
+    await expect(
+      tasksLib.createEventTask({
+        actorId: "sec",
+        eventId: rootId,
+        title: "تسک مستقل",
+      })
+    ).rejects.toThrow();
+    await expect(
+      tasksLib.createEventTask({
+        actorId: "head-zero",
+        eventId: zeroBit.id,
+        title: "تسک روی بیت",
+      })
+    ).rejects.toThrow();
+
+    // Create Bit Event under ZeroBit
+    const eventId = await structure.createCircle({
+      actorId: "head-zero",
+      parentId: zeroBit.id,
+      kind: "event",
+      title: "مراسم معارفه",
+      ownerId: "coord-1",
+    });
+    await structure.addCircleMember({ actorId: "coord-1", circleId: eventId, userId: "mentor-1" });
+    await structure.addCircleMember({ actorId: "coord-1", circleId: eventId, userId: "member-1" });
+    await structure.addCircleMember({ actorId: "coord-1", circleId: eventId, userId: "member-2" });
+
+    const roleId = await structure.createCircleRole({
+      actorId: "coord-1",
+      circleId: eventId,
+      title: "تیم محتوا",
+      mentorId: "mentor-1",
+    });
+    await structure.addRoleMember({ actorId: "mentor-1", roleId, userId: "member-1" });
+    await structure.addRoleMember({ actorId: "mentor-1", roleId, userId: "member-2" });
+
+    // Create task with mentor role & assignee
+    const taskId = await tasksLib.createEventTask({
+      actorId: "coord-1",
+      eventId,
+      roleId,
+      title: "آماده‌سازی اسلایدها",
+      assigneeId: "member-1",
+    });
+
+    // Subtask creation
+    const subId = await tasksLib.createEventTask({
+      actorId: "mentor-1",
+      eventId,
+      parentTaskId: taskId,
+      roleId,
+      title: "طراحی کاور",
+      assigneeId: "member-1",
+    });
+    expect(subId).toBeTruthy();
+
+    // Regular member cannot cancel task (§7.6)
+    await expect(
+      tasksLib.cancelEventTask({ actorId: "member-1", taskId })
+    ).rejects.toThrow();
+
+    // Submit pause request -> status MUST remain in_progress until reviewed (§7.7)
+    const reqId = await tasksLib.submitTaskRequest({
+      actorId: "member-1",
+      taskId,
+      kind: "pause",
+      reason: "تداخل امتحانات",
+    });
+    const [afterReqTask] = await db
+      .select()
+      .from(schema.eventTasks)
+      .where(eq(schema.eventTasks.id, taskId));
+    expect(afterReqTask.status).toBe("in_progress");
+
+    const [reqRow] = await db
+      .select()
+      .from(schema.taskRequests)
+      .where(eq(schema.taskRequests.id, reqId));
+    // Nearest reviewer is the role's mentor!
+    expect(reqRow.reviewerId).toBe("mentor-1");
+
+    // Approve pause -> task moves to paused
+    await tasksLib.resolveTaskRequest({
+      actorId: "mentor-1",
+      requestId: reqId,
+      decision: "approved",
+      decisionNote: "موافقت شد",
+    });
+    const [pausedTask] = await db
+      .select()
+      .from(schema.eventTasks)
+      .where(eq(schema.eventTasks.id, taskId));
+    expect(pausedTask.status).toBe("paused");
+
+    // Resume and test withdrawal + reassignment
+    await tasksLib.resumeEventTask({ actorId: "mentor-1", taskId });
+    const withdrawId = await tasksLib.submitTaskRequest({
+      actorId: "member-1",
+      taskId,
+      kind: "withdrawal",
+      reason: "انصراف از ادامه",
+    });
+    await tasksLib.resolveTaskRequest({
+      actorId: "mentor-1",
+      requestId: withdrawId,
+      decision: "reassigned",
+      newAssigneeId: "member-2",
+    });
+    const [reassignedTask] = await db
+      .select()
+      .from(schema.eventTasks)
+      .where(eq(schema.eventTasks.id, taskId));
+    expect(reassignedTask.assigneeId).toBe("member-2");
+    expect(reassignedTask.status).toBe("in_progress");
+
+    // Member exit unassigns tasks and notifies nearest owner immediately (§7.8)
+    const exitRes = await structure.removeCircleMember({
+      actorId: "coord-1",
+      circleId: eventId,
+      userId: "member-2",
+    });
+    expect(exitRes.unassignedTaskCount).toBe(1);
+    const [unassignedTask] = await db
+      .select()
+      .from(schema.eventTasks)
+      .where(eq(schema.eventTasks.id, taskId));
+    expect(unassignedTask.status).toBe("unassigned");
+    expect(unassignedTask.assigneeId).toBeNull();
+
+    const mentorNotifs = await notifLib.listNotificationsForUser("mentor-1");
+    expect(
+      mentorNotifs.some((n) => n.type === "task_unassigned_member_exit")
+    ).toBe(true);
+
+    // Owner exit without successor is rejected; with successor works
+    await expect(
+      structure.removeCircleMember({
+        actorId: "head-zero",
+        circleId: eventId,
+        userId: "coord-1",
+      })
+    ).rejects.toThrow();
+
+    // Event lifecycle: complete & archive preserves data, prevents archiving Bit
+    await expect(
+      structure.archiveEvent({ actorId: "sec", circleId: zeroBit.id })
+    ).rejects.toThrow();
+    await structure.completeEvent({ actorId: "coord-1", circleId: eventId });
+    await structure.archiveEvent({ actorId: "coord-1", circleId: eventId });
+
+    const detail = await structure.getCircleDetailForUser("sec", eventId);
+    expect(detail.circle.status).toBe("archived");
+    expect(detail.tasks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("handles BitMedia collaborations without changing membership and enforces scoped notifications & audit", async () => {
+    const allCircles = await db.select().from(schema.circles);
+    const zeroBit = allCircles.find((c) => c.slug === "zerobit")!;
+    const bitMedia = allCircles.find((c) => c.slug === "bitmedia")!;
+
+    await structure.addCircleMember({
+      actorId: "head-media",
+      circleId: bitMedia.id,
+      userId: "media-member",
+    });
+
+    const collabEventId = await structure.createCircle({
+      actorId: "head-zero",
+      parentId: zeroBit.id,
+      kind: "event",
+      title: "دفترچه ورودی‌ها",
+      ownerId: "coord-1",
+    });
+    await structure.addCircleMember({
+      actorId: "coord-1",
+      circleId: collabEventId,
+      userId: "member-1",
+    });
+
+    await collabsLib.createCollaboration({
+      actorId: "coord-1",
+      eventId: collabEventId,
+      requestingBitId: zeroBit.id,
+      providingBitId: bitMedia.id,
+      mode: "mentorship",
+      representativeId: "member-1",
+      description: "مشاوره صفحه‌آرایی دفترچه",
+    });
+
+    // Verify member-1 was NOT added to BitMedia (§9.4)
+    const mediaMembers = await db
+      .select()
+      .from(schema.circleMemberships)
+      .where(eq(schema.circleMemberships.circleId, bitMedia.id));
+    expect(mediaMembers.some((m) => m.userId === "member-1")).toBe(false);
+
+    // Scoped notification: ZeroBit head cannot send notification inside BitMedia (§11)
+    await expect(
+      notifLib.sendCircleNotification({
+        actorId: "head-zero",
+        circleId: bitMedia.id,
+        title: "پیام غیرمجاز",
+      })
+    ).rejects.toThrow();
+
+    // Coordinator can send inside their event, reaching member-1 but not media-member
+    const sent = await notifLib.sendCircleNotification({
+      actorId: "coord-1",
+      circleId: collabEventId,
+      title: "جلسه هماهنگی دفترچه",
+      body: "فردا ساعت ۱۲",
+    });
+    expect(sent.sentCount).toBe(1);
+
+    // Audit access: Secretary can view ZeroBit audit; BitMedia head cannot (§12)
+    const auditLogs = await notifLib.getCircleAuditLogs({
+      actorId: "sec",
+      circleId: zeroBit.id,
+      includeDescendants: true,
+    });
+    expect(auditLogs.length).toBeGreaterThan(0);
+    await expect(
+      notifLib.getCircleAuditLogs({
+        actorId: "head-media",
+        circleId: zeroBit.id,
+      })
+    ).rejects.toThrow();
+
+    // V2 AI Context builder scopes members properly for Coordinator vs Secretary
+    const coordAiCtx = await v2Ai.buildDecomposeContextFromV2Db({
+      actorId: "coord-1",
+      circleId: collabEventId,
+    });
+    expect(coordAiCtx.isSecretary).toBe(false);
+    expect(
+      coordAiCtx.context.members.some((m) => m.id === "media-member")
+    ).toBe(false);
+
+    const secAiCtx = await v2Ai.buildDecomposeContextFromV2Db({
+      actorId: "sec",
+      circleId: collabEventId,
+    });
+    expect(secAiCtx.isSecretary).toBe(true);
+    expect(
+      secAiCtx.context.members.some((m) => m.id === "media-member")
+    ).toBe(true);
+  });
+});

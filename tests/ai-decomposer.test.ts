@@ -747,16 +747,19 @@ describe("AI Goal-to-Tasks Decomposer", () => {
     expect(coordResult.tasks[1].suggestedAssigneeId).toBeNull();
   });
 
-  it("POST /api/ai/decompose route passes groundedContext and RBAC flags to decomposeGoalToTasks", async () => {
+  it("POST /api/ai/decompose route passes v2 groundedContext and RBAC flags to decomposeGoalToTasks", async () => {
     const mockGroundedContext = compactContextData({
       associationName: "انجمن تست",
       primaryBit: { id: "bit-1", name: "BitRoad", description: "کارگاه" },
       allBits: [{ id: "bit-1", name: "BitRoad", description: "کارگاه" }],
     });
 
-    const buildDecomposeContextFromDbMock = vi
-      .fn()
-      .mockResolvedValue(mockGroundedContext);
+    const buildDecomposeContextFromV2DbMock = vi.fn().mockResolvedValue({
+      context: mockGroundedContext,
+      isSecretary: false,
+      coordinatedBitIds: ["bit-1"],
+    });
+    const getV2AiConfigOverrideMock = vi.fn().mockResolvedValue(undefined);
     const decomposeGoalToTasksMock = vi.fn().mockResolvedValue({
       source: "gemini",
       model: "gemini-2.5-flash",
@@ -764,42 +767,21 @@ describe("AI Goal-to-Tasks Decomposer", () => {
       tasks: [],
     });
 
-    const perms = resolveEffectivePermissions({
-      associationRole: "member",
-      bitMemberships: [{ bitId: "bit-1", role: "coordinator" }],
-    });
-
-    const dbSelectChain = {
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn(),
-    };
-    let selectCall = 0;
-    dbSelectChain.where.mockImplementation(() => {
-      selectCall++;
-      if (selectCall === 1) {
-        return Promise.resolve([
-          {
-            id: "bit-1",
-            associationId: "assoc-1",
-            name: "BitRoad",
-            description: "کارگاه",
-          },
-        ]);
-      }
-      return Promise.resolve([]);
-    });
-
-    vi.doMock("@/lib/api-helpers", () => ({
-      getAuthedContextWithPerms: vi.fn().mockResolvedValue({
-        user: { id: "user-1" },
-        association: {
-          id: "assoc-1",
-          name: "انجمن تست",
-          description: "توضیح",
-        },
-        activeTerm: { id: "term-1", isActive: true },
-        permissions: perms,
+    vi.doMock("@/lib/system-auth", () => ({
+      getCurrentSystemUser: vi.fn().mockResolvedValue({
+        id: "user-1",
+        username: "u1",
+        fullName: "کاربر تست",
+        isActive: true,
+        createdAt: "2026-12-18T00:00:00.000Z",
       }),
+      handleRouteError: (err: unknown) =>
+        new Response(
+          JSON.stringify({
+            error: err instanceof Error ? err.message : "خطا",
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        ),
       jsonOk: (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), {
           status,
@@ -812,17 +794,23 @@ describe("AI Goal-to-Tasks Decomposer", () => {
         }),
     }));
 
-    vi.doMock("@/db", () => ({
-      db: {
-        select: vi.fn(() => dbSelectChain),
-      },
+    vi.doMock("@/lib/system-permissions", () => ({
+      getCirclePermissions: vi.fn().mockResolvedValue({
+        canView: true,
+        canManageCircle: true,
+        canManageMembers: true,
+        canCreateChild: true,
+        canManageRole: () => true,
+        canSendCircleNotification: true,
+      }),
     }));
 
-    vi.doMock("@/lib/ai/context-builder", () => ({
-      buildDecomposeContextFromDb: buildDecomposeContextFromDbMock,
+    vi.doMock("@/lib/ai/v2-context", () => ({
+      buildDecomposeContextFromV2Db: buildDecomposeContextFromV2DbMock,
+      getV2AiConfigOverride: getV2AiConfigOverrideMock,
     }));
 
-    vi.doMock("@/lib/ai-decomposer", () => ({
+    vi.doMock("@/lib/ai/decomposer", () => ({
       decomposeGoalToTasks: decomposeGoalToTasksMock,
     }));
 
@@ -832,23 +820,18 @@ describe("AI Goal-to-Tasks Decomposer", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         goal: "برگزاری کارگاه تست و مستندسازی",
-        bitId: "bit-1",
-        tagId: null,
+        circleId: "bit-1",
         targetDeadline: null,
       }),
     });
 
     const res = await POST(req);
     expect(res.status).toBe(200);
-    expect(buildDecomposeContextFromDbMock).toHaveBeenCalledTimes(1);
-    expect(buildDecomposeContextFromDbMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        associationId: "assoc-1",
-        termId: "term-1",
-        permissions: perms,
-        bit: { id: "bit-1", name: "BitRoad", description: "کارگاه" },
-      })
-    );
+    expect(buildDecomposeContextFromV2DbMock).toHaveBeenCalledWith({
+      actorId: "user-1",
+      circleId: "bit-1",
+      targetDueAt: null,
+    });
     expect(decomposeGoalToTasksMock).toHaveBeenCalledWith(
       expect.objectContaining({
         goal: "برگزاری کارگاه تست و مستندسازی",

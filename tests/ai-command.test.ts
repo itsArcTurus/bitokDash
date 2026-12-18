@@ -373,7 +373,7 @@ describe("AI Command Router", () => {
     expect(arabicNav.data.path).toBe("/settings");
   });
 
-  it("POST /api/ai/command scopes DB queries to associationId and delegates to routeAiCommand", async () => {
+  it("POST /api/ai/command scopes DB context via v2 and delegates to routeAiCommand", async () => {
     const routeAiCommandMock = vi.fn().mockResolvedValue({
       intent: "create_task",
       confidence: "llm",
@@ -391,50 +391,32 @@ describe("AI Command Router", () => {
       },
     });
 
-    let selectIdx = 0;
-    const dbSelectMock = vi.fn(() => {
-      selectIdx++;
-      const current = selectIdx;
-      const chain = {
-        from: vi.fn().mockReturnThis(),
-        innerJoin: vi.fn().mockReturnThis(),
-        where: vi.fn().mockImplementation(() => {
-          if (current === 1) {
-            return Promise.resolve([
-              {
-                id: "bit-media",
-                name: "BitMedia",
-                description: "طراحی پوستر و محتوای بصری",
-              },
-            ]);
-          }
-          if (current === 2) {
-            return Promise.resolve([
-              { id: "user-ali", fullName: "علی رضایی" },
-            ]);
-          }
-          if (current === 3) {
-            return Promise.resolve([{ id: "tag-1", name: "معارفه" }]);
-          }
-          return Promise.resolve([
-            {
-              associationId: "assoc-1",
-              provider: "gemini",
-              apiKey: "saved-key",
-              baseUrl: "",
-              model: "gemini-2.5-flash-lite",
-            },
-          ]);
-        }),
-      };
-      return chain;
+    const buildV2CommandContextMock = vi.fn().mockResolvedValue({
+      bits: [
+        {
+          id: "bit-media",
+          name: "BitMedia",
+          description: "طراحی پوستر و محتوای بصری",
+        },
+      ],
+      members: [{ id: "user-ali", fullName: "علی رضایی" }],
+      tags: [{ id: "ev-1", name: "معارفه" }],
     });
 
-    vi.doMock("@/lib/api-helpers", () => ({
-      getAuthedContextWithPerms: vi.fn().mockResolvedValue({
-        user: { id: "user-ali" },
-        association: { id: "assoc-1", name: "انجمن تست", description: "" },
-        activeTerm: { id: "term-1", isActive: true },
+    const getV2AiConfigOverrideMock = vi.fn().mockResolvedValue({
+      provider: "gemini",
+      apiKey: "saved-key",
+      baseUrl: "",
+      model: "gemini-2.5-flash-lite",
+    });
+
+    vi.doMock("@/lib/system-auth", () => ({
+      getCurrentSystemUser: vi.fn().mockResolvedValue({
+        id: "user-ali",
+        username: "ali",
+        fullName: "علی رضایی",
+        isActive: true,
+        createdAt: "2026-12-18T00:00:00.000Z",
       }),
       jsonOk: (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), {
@@ -448,10 +430,9 @@ describe("AI Command Router", () => {
         }),
     }));
 
-    vi.doMock("@/db", () => ({
-      db: {
-        select: dbSelectMock,
-      },
+    vi.doMock("@/lib/ai/v2-context", () => ({
+      buildV2CommandContext: buildV2CommandContextMock,
+      getV2AiConfigOverride: getV2AiConfigOverrideMock,
     }));
 
     vi.doMock("@/lib/ai/command-router", () => ({
@@ -467,7 +448,7 @@ describe("AI Command Router", () => {
 
     const res = await POST(req);
     expect(res.status).toBe(200);
-    expect(dbSelectMock).toHaveBeenCalledTimes(4);
+    expect(buildV2CommandContextMock).toHaveBeenCalledWith("user-ali");
     expect(routeAiCommandMock).toHaveBeenCalledWith({
       query: "طراحی پوستر معارفه",
       bits: [
@@ -478,7 +459,7 @@ describe("AI Command Router", () => {
         },
       ],
       members: [{ id: "user-ali", fullName: "علی رضایی" }],
-      tags: [{ id: "tag-1", name: "معارفه" }],
+      tags: [{ id: "ev-1", name: "معارفه" }],
       configOverride: {
         provider: "gemini",
         apiKey: "saved-key",

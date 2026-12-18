@@ -1,9 +1,9 @@
-import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { aiSettings } from "@/db/schema";
-import { getAuthedContextWithPerms, jsonErr, jsonOk } from "@/lib/api-helpers";
-import { decomposeGoalToTasks } from "@/lib/ai-decomposer";
+import { systemDb } from "@/db/system-db";
+import { systemAiSettings } from "@/db/system-schema";
+import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
+import { isSystemSecretary } from "@/lib/system-permissions";
+import { decomposeGoalToTasks } from "@/lib/ai/decomposer";
 
 const TestAiBodySchema = z
   .object({
@@ -15,9 +15,9 @@ const TestAiBodySchema = z
   .optional();
 
 export async function POST(req: Request) {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
-  if (!ctx.permissions.isSecretary) {
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
+  if (!(await isSystemSecretary(user.id))) {
     return jsonErr("فقط دبیر انجمن مجاز به تست کلید API است.", 403);
   }
 
@@ -32,10 +32,7 @@ export async function POST(req: Request) {
     // Allow empty POST body
   }
 
-  const [saved] = await db
-    .select()
-    .from(aiSettings)
-    .where(eq(aiSettings.associationId, ctx.association.id));
+  const [saved] = await systemDb.select().from(systemAiSettings).limit(1);
 
   const effectiveProvider = bodyInput?.provider ?? saved?.provider;
   const effectiveApiKey = bodyInput?.apiKey || saved?.apiKey || undefined;
@@ -66,6 +63,7 @@ export async function POST(req: Request) {
     source: res.source,
     model: res.model ?? null,
     sampleCount: res.tasks.length,
+    usage: res.usage ?? null,
     errorDetail: res.errorDetail ?? null,
     message:
       res.source === "fallback"

@@ -1,7 +1,6 @@
-import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/auth";
+import { clearSystemSessionCookie, jsonOk } from "@/lib/system-auth";
 
 export async function POST() {
-  await clearSessionCookie();
-  return NextResponse.json({ ok: true });
+  await clearSystemSessionCookie();
+  return jsonOk({ ok: true });
 }

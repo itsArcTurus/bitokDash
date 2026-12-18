@@ -1,122 +1,53 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { subtasks, tasks } from "@/db/schema";
+import { systemDb } from "@/db/system-db";
+import { eventTasks } from "@/db/system-schema";
 import {
-  ensureActiveTermOrThrow,
-  getAuthedContextWithPerms,
+  getCurrentSystemUser,
+  handleRouteError,
   jsonErr,
   jsonOk,
-} from "@/lib/api-helpers";
+} from "@/lib/system-auth";
+import { createEventTask } from "@/lib/system-tasks";
 
-const AddSubtaskSchema = z.object({
+const CreateSubtaskSchema = z.object({
   title: z.string().trim().min(1).max(160),
-});
-
-const PatchSubtaskSchema = z.object({
-  subtaskId: z.string().min(1),
-  isCompleted: z.boolean(),
-});
-
-const DeleteSubtaskSchema = z.object({
-  subtaskId: z.string().min(1),
+  description: z.string().trim().max(2000).optional().default(""),
+  assigneeId: z.string().min(1).nullable().optional(),
+  dueAt: z.string().nullable().optional(),
 });
 
 export async function POST(
   req: Request,
-  { params }: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> }
 ) {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
-  const { id: taskId } = await params;
-  const [task] = await db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.id, taskId), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
-  if (!task) return jsonErr("تسک یافت نشد.", 404);
+  try {
+    const { id } = await context.params;
+    const [parent] = await systemDb
+      .select({ id: eventTasks.id, eventId: eventTasks.eventId, roleId: eventTasks.roleId })
+      .from(eventTasks)
+      .where(eq(eventTasks.id, id));
+    if (!parent) return jsonErr("تسک والد یافت نشد.", 404);
 
-  const termGuard = await ensureActiveTermOrThrow(task.termId, ctx.association.id);
-  if (!termGuard.ok) return jsonErr(termGuard.error, termGuard.status);
+    const body = await req.json().catch(() => null);
+    const parsed = CreateSubtaskSchema.safeParse(body);
+    if (!parsed.success) {
+      return jsonErr("اطلاعات زیرتسک معتبر نیست.", 400);
+    }
 
-  if (!ctx.permissions.canCompleteOrRequestPauseTask(task, ctx.user.id)) {
-    return jsonErr("عدم دسترسی به افزودن زیرتسک.", 403);
+    const subtaskId = await createEventTask({
+      actorId: user.id,
+      eventId: parent.eventId,
+      parentTaskId: parent.id,
+      roleId: parent.roleId,
+      ...parsed.data,
+    });
+
+    return jsonOk({ id: subtaskId }, 201);
+  } catch (err) {
+    return handleRouteError(err, "خطا در ایجاد زیرتسک.");
   }
-
-  const body = await req.json();
-  const parsed = AddSubtaskSchema.safeParse(body);
-  if (!parsed.success) return jsonErr("عنوان زیرتسک الزامی است.", 400);
-
-  const subtask = {
-    id: crypto.randomUUID(),
-    taskId,
-    title: parsed.data.title,
-    isCompleted: false,
-    position: 0,
-    createdAt: new Date().toISOString(),
-  };
-  await db.insert(subtasks).values(subtask);
-  return jsonOk({ subtask }, 201);
-}
-
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
-
-  const { id: taskId } = await params;
-  const [task] = await db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.id, taskId), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
-  if (!task) return jsonErr("تسک یافت نشد.", 404);
-
-  const termGuard = await ensureActiveTermOrThrow(task.termId, ctx.association.id);
-  if (!termGuard.ok) return jsonErr(termGuard.error, termGuard.status);
-
-  if (!ctx.permissions.canCompleteOrRequestPauseTask(task, ctx.user.id)) {
-    return jsonErr("عدم دسترسی به ویرایش زیرتسک.", 403);
-  }
-
-  const body = await req.json();
-  const parsed = PatchSubtaskSchema.safeParse(body);
-  if (!parsed.success) return jsonErr("پارامتر نامعتبر.", 400);
-
-  await db
-    .update(subtasks)
-    .set({ isCompleted: parsed.data.isCompleted })
-    .where(and(eq(subtasks.id, parsed.data.subtaskId), eq(subtasks.taskId, taskId)));
-
-  return jsonOk({ ok: true });
-}
-
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const ctx = await getAuthedContextWithPerms();
-  if (!ctx) return jsonErr("احراز هویت نشده‌اید.", 401);
-
-  const { id: taskId } = await params;
-  const [task] = await db
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.id, taskId), eq(tasks.associationId, ctx.association.id), isNull(tasks.deletedAt)));
-  if (!task) return jsonErr("تسک یافت نشد.", 404);
-
-  if (!ctx.permissions.canCompleteOrRequestPauseTask(task, ctx.user.id)) {
-    return jsonErr("عدم دسترسی.", 403);
-  }
-
-  const body = await req.json();
-  const parsed = DeleteSubtaskSchema.safeParse(body);
-  if (!parsed.success) return jsonErr("پارامتر نامعتبر.", 400);
-
-  await db
-    .delete(subtasks)
-    .where(and(eq(subtasks.id, parsed.data.subtaskId), eq(subtasks.taskId, taskId)));
-
-  return jsonOk({ ok: true });
 }
