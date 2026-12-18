@@ -1,0 +1,148 @@
+import { check, index, integer, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+
+// V2 schema. The old schema remains isolated until its UI and API routes are replaced.
+export const systemUsers = sqliteTable("system_users", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  fullName: text("full_name").notNull(),
+  isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  createdAt: text("created_at").notNull(),
+});
+
+export const circles = sqliteTable("circles", {
+  id: text("id").primaryKey(),
+  parentId: text("parent_id").references((): AnySQLiteColumn => circles.id),
+  kind: text("kind", { enum: ["association", "bit", "event", "workgroup"] }).notNull(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  slug: text("slug"),
+  depth: integer("depth").notNull(),
+  ownerId: text("owner_id").notNull().references(() => systemUsers.id),
+  status: text("status", { enum: ["active", "completed", "archived"] }).notNull().default("active"),
+  createdAt: text("created_at").notNull(),
+  completedAt: text("completed_at"),
+  archivedAt: text("archived_at"),
+}, (table) => [
+  index("circles_parent_idx").on(table.parentId),
+  index("circles_owner_idx").on(table.ownerId),
+  uniqueIndex("circles_parent_slug_uniq").on(table.parentId, table.slug),
+  uniqueIndex("circles_one_root_uniq").on(table.kind).where(sql`${table.kind} = 'association'`),
+  check("circles_depth_ck", sql`${table.depth} between 1 and 3`),
+  check("circles_root_shape_ck", sql`(${table.kind} = 'association' and ${table.parentId} is null and ${table.depth} = 1) or (${table.kind} != 'association' and ${table.parentId} is not null and ${table.depth} > 1)`),
+  check("circles_event_dates_ck", sql`(${table.status} != 'archived' or ${table.archivedAt} is not null)`),
+  check("circles_bit_active_ck", sql`(${table.kind} != 'bit' or ${table.status} = 'active')`),
+]);
+
+export const circleMemberships = sqliteTable("circle_memberships", {
+  id: text("id").primaryKey(),
+  circleId: text("circle_id").notNull().references(() => circles.id),
+  userId: text("user_id").notNull().references(() => systemUsers.id),
+  joinedAt: text("joined_at").notNull(),
+  leftAt: text("left_at"),
+}, (table) => [
+  index("circle_members_circle_idx").on(table.circleId),
+  index("circle_members_user_idx").on(table.userId),
+  uniqueIndex("circle_members_active_uniq").on(table.circleId, table.userId).where(sql`${table.leftAt} is null`),
+  check("circle_members_dates_ck", sql`${table.leftAt} is null or ${table.leftAt} >= ${table.joinedAt}`),
+]);
+
+export const circleRoles = sqliteTable("circle_roles", {
+  id: text("id").primaryKey(),
+  circleId: text("circle_id").notNull().references(() => circles.id),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  mentorId: text("mentor_id").references(() => systemUsers.id),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("circle_roles_circle_idx").on(table.circleId)]);
+
+export const roleMembers = sqliteTable("role_members", {
+  id: text("id").primaryKey(),
+  roleId: text("role_id").notNull().references(() => circleRoles.id),
+  userId: text("user_id").notNull().references(() => systemUsers.id),
+  joinedAt: text("joined_at").notNull(),
+  leftAt: text("left_at"),
+}, (table) => [
+  index("role_members_role_idx").on(table.roleId),
+  index("role_members_user_idx").on(table.userId),
+  uniqueIndex("role_members_active_uniq").on(table.roleId, table.userId).where(sql`${table.leftAt} is null`),
+  check("role_members_dates_ck", sql`${table.leftAt} is null or ${table.leftAt} >= ${table.joinedAt}`),
+]);
+
+export const taskAssignments = sqliteTable("task_assignments", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull().references(() => eventTasks.id),
+  assigneeId: text("assignee_id").notNull().references(() => systemUsers.id),
+  assignedById: text("assigned_by_id").notNull().references(() => systemUsers.id),
+  assignedAt: text("assigned_at").notNull(),
+  endedAt: text("ended_at"),
+}, (table) => [index("task_assignments_task_idx").on(table.taskId)]);
+
+export const eventTasks = sqliteTable("event_tasks", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull().references(() => circles.id),
+  parentTaskId: text("parent_task_id").references((): AnySQLiteColumn => eventTasks.id),
+  roleId: text("role_id").references(() => circleRoles.id),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  assigneeId: text("assignee_id").references(() => systemUsers.id),
+  status: text("status", { enum: ["in_progress", "paused", "completed", "cancelled", "unassigned"] }).notNull().default("in_progress"),
+  dueAt: text("due_at"),
+  createdById: text("created_by_id").notNull().references(() => systemUsers.id),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  completedAt: text("completed_at"),
+}, (table) => [
+  index("event_tasks_event_idx").on(table.eventId),
+  index("event_tasks_parent_idx").on(table.parentTaskId),
+  index("event_tasks_assignee_idx").on(table.assigneeId),
+  check("event_tasks_assignee_status_ck", sql`(${table.status} = 'unassigned' and ${table.assigneeId} is null) or (${table.status} != 'unassigned' and ${table.assigneeId} is not null)`),
+]);
+
+export const taskRequests = sqliteTable("task_requests", {
+  id: text("id").primaryKey(),
+  taskId: text("task_id").notNull().references(() => eventTasks.id),
+  requesterId: text("requester_id").notNull().references(() => systemUsers.id),
+  reviewerId: text("reviewer_id").notNull().references(() => systemUsers.id),
+  kind: text("kind", { enum: ["pause", "withdrawal"] }).notNull(),
+  status: text("status", { enum: ["pending", "approved", "rejected", "reassigned"] }).notNull().default("pending"),
+  reason: text("reason").notNull(),
+  decisionNote: text("decision_note"),
+  createdAt: text("created_at").notNull(),
+  resolvedAt: text("resolved_at"),
+}, (table) => [index("task_requests_task_idx").on(table.taskId), index("task_requests_reviewer_idx").on(table.reviewerId, table.status)]);
+
+export const collaborations = sqliteTable("collaborations", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull().references(() => circles.id),
+  requestingBitId: text("requesting_bit_id").notNull().references(() => circles.id),
+  providingBitId: text("providing_bit_id").notNull().references(() => circles.id),
+  mode: text("mode", { enum: ["outsourcing", "mentorship"] }).notNull(),
+  representativeId: text("representative_id").references(() => systemUsers.id),
+  description: text("description").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("collaborations_event_idx").on(table.eventId)]);
+
+export const systemNotifications = sqliteTable("system_notifications", {
+  id: text("id").primaryKey(),
+  recipientId: text("recipient_id").notNull().references(() => systemUsers.id),
+  circleId: text("circle_id").references(() => circles.id),
+  type: text("type").notNull(),
+  title: text("title").notNull(),
+  body: text("body").notNull().default(""),
+  readAt: text("read_at"),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("system_notifications_recipient_idx").on(table.recipientId, table.readAt)]);
+
+export const systemAudit = sqliteTable("system_audit", {
+  id: text("id").primaryKey(),
+  circleId: text("circle_id").references(() => circles.id),
+  actorId: text("actor_id").notNull().references(() => systemUsers.id),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id").notNull(),
+  action: text("action").notNull(),
+  beforeJson: text("before_json"),
+  afterJson: text("after_json"),
+  createdAt: text("created_at").notNull(),
+}, (table) => [index("system_audit_circle_idx").on(table.circleId, table.createdAt)]);
