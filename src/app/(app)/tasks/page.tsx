@@ -15,7 +15,7 @@ import {
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
-import { toPersianDigits } from "@/lib/jalali";
+import { formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
 import { useApp } from "@/components/providers/app-context";
 import { useToast } from "@/components/ui/toast";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -103,7 +103,72 @@ function TasksWorkspaceInner() {
       ]);
       if (tasksRes.ok) {
         const d = await tasksRes.json();
-        setTasks(d.tasks ?? []);
+        const normalized: HydratedTask[] = (d.tasks ?? []).map(
+          (t: Record<string, unknown>) => {
+            const deadline = (t.deadline as string | null) ?? (t.dueAt as string | null) ?? null;
+            const rawStatus = String(t.status ?? "in_progress");
+            const mappedStatus: HydratedTask["status"] =
+              rawStatus === "paused"
+                ? "blocked"
+                : rawStatus === "unassigned"
+                  ? "in_progress"
+                  : (rawStatus as HydratedTask["status"]);
+            const eventId = t.eventId as string | undefined;
+            const eventTitle = t.eventTitle as string | undefined;
+            return {
+              id: String(t.id ?? ""),
+              associationId: String(t.associationId ?? "c-assoc"),
+              termId: String(t.termId ?? selectedTermId),
+              bitId: String(t.bitId ?? eventId ?? "c-bitchallenge"),
+              bitName: String(t.bitName ?? eventTitle ?? "بیتوک"),
+              bitColor: String(t.bitColor ?? "#254EDB"),
+              title: String(t.title ?? ""),
+              description: String(t.description ?? ""),
+              status: mappedStatus,
+              priority: (t.priority as HydratedTask["priority"]) ?? "normal",
+              assigneeId: (t.assigneeId as string | null) ?? null,
+              assigneeName: (t.assigneeName as string | null) ?? null,
+              assigneeAvatarColor: (t.assigneeAvatarColor as string | null) ?? "#254EDB",
+              creatorId: String(t.creatorId ?? t.createdById ?? ""),
+              creatorName: String(t.creatorName ?? "سیستم"),
+              deadline,
+              relativeDeadline:
+                (t.relativeDeadline as HydratedTask["relativeDeadline"]) ??
+                formatRelativeJalali(deadline),
+              completedAt: (t.completedAt as string | null) ?? null,
+              blockedByTaskId: (t.blockedByTaskId as string | null) ?? null,
+              blockedByTaskTitle: (t.blockedByTaskTitle as string | null) ?? null,
+              blockedByTaskStatus: (t.blockedByTaskStatus as string | null) ?? null,
+              blockingCleared: Boolean(t.blockingCleared ?? true),
+              blockingDependentsCount: Number(t.blockingDependentsCount ?? 0),
+              blockCategory: (t.blockCategory as string | null) ?? null,
+              blockReason: (t.blockReason as string | null) ?? null,
+              pauseCategory: (t.pauseCategory as string | null) ?? null,
+              pauseReason: (t.pauseReason as string | null) ?? null,
+              cancelCategory: (t.cancelCategory as string | null) ?? null,
+              cancelReason: (t.cancelReason as string | null) ?? null,
+              position: Number(t.position ?? 0),
+              deletedAt: (t.deletedAt as string | null) ?? null,
+              createdAt: String(t.createdAt ?? new Date().toISOString()),
+              updatedAt: String(t.updatedAt ?? new Date().toISOString()),
+              tags: Array.isArray(t.tags)
+                ? (t.tags as HydratedTask["tags"])
+                : eventId && eventTitle
+                  ? [{ id: eventId, name: eventTitle, color: "#254EDB" }]
+                  : [],
+              subtasksTotal: Number(t.subtasksTotal ?? 0),
+              subtasksDone: Number(t.subtasksDone ?? 0),
+              commentsCount: Number(t.commentsCount ?? 0),
+              dependsOnTaskIds: Array.isArray(t.dependsOnTaskIds)
+                ? (t.dependsOnTaskIds as string[])
+                : [],
+              dependentTaskIds: Array.isArray(t.dependentTaskIds)
+                ? (t.dependentTaskIds as string[])
+                : [],
+            };
+          }
+        );
+        setTasks(normalized);
       }
       if (tagsRes.ok) {
         const td = await tagsRes.json();
