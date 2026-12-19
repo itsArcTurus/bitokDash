@@ -93,7 +93,8 @@ export function LoginClient({
       if (res.ok) {
         router.replace(inviteToken ? "/invite/" + inviteToken : "/");
       } else {
-        showToast("ورود دمو در این محیط فعال نیست.", "error");
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || "ورود دمو در این محیط فعال نیست.", "error");
       }
     } finally {
       setSubmitting(false);
