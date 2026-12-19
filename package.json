@@ -15,7 +15,8 @@
     "db:migrate": "tsx src/db/migrate-system.ts",
     "ai:check": "tsx src/lib/ai/check-live.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "db:seed:prod": "tsx src/db/seed-production.ts"
+    "db:seed:prod": "tsx src/db/seed-production.ts",
+    "db:seed:system": "tsx src/db/seed-system.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.144",
