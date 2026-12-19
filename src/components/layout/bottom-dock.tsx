@@ -72,8 +72,11 @@ export function BottomDock({
       .catch(() => {});
   }, [openMenu, commsTab]);
 
-  const canSeeTrash = true;
-  const isCoreCircle = true;
+  const canSeeTrash =
+    me?.permissions.isSecretary ||
+    (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
+  const isCoreCircle = Boolean(me?.permissions.isCoreCircle);
+
   const modules = [
     { href: "/", label: "خانه (برنامه امروز)", icon: Home },
     ...(isCoreCircle
@@ -86,9 +89,9 @@ export function BottomDock({
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
     { href: "/tags", label: "زیربخش‌ها و منتورها", icon: Tag },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },
-    { href: "/members", label: "اعضا و نقش‌ها", icon: Users },
+    { href: "/members", label: "اعضای انجمن", icon: Users },
     ...(isCoreCircle
-      ? [{ href: "/reports", label: "تاریخچه و لاگ", icon: FileBarChart2 }]
+      ? [{ href: "/reports", label: "گزارش شورا", icon: FileBarChart2 }]
       : []),
     ...(canSeeTrash
       ? [{ href: "/trash", label: "حذف‌شده‌ها", icon: Trash2 }]
@@ -256,11 +259,11 @@ export function BottomDock({
             onOpenCommandPalette();
           }}
           title="خط فرمان، ساخت سریع تسک و AI (Ctrl+K)"
-          className="bitok-search flex items-center gap-2 rounded-lg bg-[var(--bg-recessed)] border border-[var(--border-hairline)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          className="flex items-center gap-2 rounded-lg bg-[var(--bg-recessed)] border border-[var(--border-hairline)] px-3 py-2 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.75} />
           <Search className="h-3.5 w-3.5 sm:hidden" strokeWidth={1.75} />
-          <span className="hidden sm:inline">جست‌وجو و AI</span>
+          <span className="hidden sm:inline">خط فرمان</span>
           <kbd className="hidden md:inline rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
             Ctrl+K
           </kbd>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { TopPill } from "./top-pill";
 import { BottomDock } from "./bottom-dock";
 import { CommandPalette } from "./command-palette";
@@ -11,9 +11,8 @@ import { AiDecomposeModal } from "@/components/tasks/ai-decompose-modal";
 import { AskAiModal } from "@/components/ai/ask-ai-modal";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const params = useParams();
   const router = useRouter();
-  const { loading, me, loadError, refreshMe } = useApp();
+  const { loading, me } = useApp();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [askAiOpen, setAskAiOpen] = useState(false);
@@ -41,12 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <main className="flex-1 px-4 pt-6 pb-24 lg:px-8 max-w-[1380px] w-full mx-auto">
-        {loadError ? (
-          <section role="alert" className="bk">
-            <p>{loadError}</p>
-            <button className="primary" onClick={() => void refreshMe()}>تلاش دوباره</button>
-          </section>
-        ) : loading || !me ? <DashboardSkeleton /> : children}
+        {loading || !me ? <DashboardSkeleton /> : children}
       </main>
       <BottomDock onOpenCommandPalette={() => setCmdOpen(true)} />
       <CommandPalette
@@ -63,7 +57,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       />
       <AskAiModal
-        focusedCircleId={String(params.id??params.slug??"")||undefined}
         open={askAiOpen}
         initialMessage={askAiInitialMsg}
         onClose={() => {
