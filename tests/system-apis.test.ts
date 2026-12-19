@@ -171,6 +171,15 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     // Nearest reviewer is the role's mentor!
     expect(reqRow.reviewerId).toBe("mentor-1");
 
+    for (const actorId of ["member-1", "coord-1", "head-zero", "sec"]) {
+      await expect(tasksLib.resolveTaskRequest({
+        actorId, requestId: reqId, decision: "approved",
+      })).rejects.toThrow("فقط مسئول مستقیم");
+    }
+    await expect(tasksLib.resolveTaskRequest({
+      actorId: "mentor-1", requestId: reqId, decision: "reassigned", newAssigneeId: "coord-1",
+    })).rejects.toThrow("نقش مشابه");
+
     // Approve pause -> task moves to paused
     await tasksLib.resolveTaskRequest({
       actorId: "mentor-1",
@@ -183,6 +192,10 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
       .from(schema.eventTasks)
       .where(eq(schema.eventTasks.id, taskId));
     expect(pausedTask.status).toBe("paused");
+    expect(pausedTask.assigneeId).toBe("member-1");
+    await expect(tasksLib.resolveTaskRequest({
+      actorId: "mentor-1", requestId: reqId, decision: "rejected",
+    })).rejects.toThrow("قبلاً");
 
     // Resume and test withdrawal + reassignment
     await tasksLib.resumeEventTask({ actorId: "mentor-1", taskId });

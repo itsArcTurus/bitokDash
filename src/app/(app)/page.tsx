@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { HomeRequest } from "@/components/tasks/home-request";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { ROLE_LABELS, TASK_STATUS_META } from "@/lib/constants";
 import {
@@ -55,6 +56,8 @@ export default function HomePage() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const requestId = React.useRef(0);
   const data = result?.scope === scope ? result.data : undefined;
+  const [allAttention, setAllAttention] = useState(false);
+  const [reviewId, setReviewId] = useState<string | null>(null);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [rsvpPendingId, setRsvpPendingId] = useState<string | null>(null);
 
@@ -73,6 +76,8 @@ export default function HomePage() {
 
   useEffect(() => {
     setFocusedTaskId(null);
+    setReviewId(null);
+    setAllAttention(false);
     void loadHome();
   }, [loadHome]);
 
@@ -137,6 +142,9 @@ export default function HomePage() {
   const col2Span = hasBits ? "lg:col-span-5" : "lg:col-span-7";
   const focusedTask = [...data.upcomingTasks, ...data.attentionTasks, ...(data.mentorPanel?.attentionTasks ?? []),
     ...data.myEvents.map(e => e.nextCriticalTask)].find(t => t?.id === focusedTaskId);
+  const attention = [...data.attentionTasks, ...(data.mentorPanel?.attentionTasks ?? [])];
+  const cards = allAttention ? attention : data.attentionTasks.slice(0, 3);
+  const review = attention.find(t => t.request?.id === reviewId);
   const selectedTerm = me?.terms.find(t => t.id === selectedTermId);
 
   const hasTodayMeetings = data.todayMeetings.length > 0;
@@ -174,7 +182,7 @@ export default function HomePage() {
       </header>
 
       {/* Prominent "نیازمند توجه" Banner for Cross-Bit & Unassigned Tasks */}
-      {data.attentionTasks && data.attentionTasks.length > 0 && (
+      {(allAttention || cards.length > 0) && (
         <section className="rounded-xl border border-amber-500/35 bg-amber-500/6 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -182,29 +190,29 @@ export default function HomePage() {
                 <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} />
               </span>
               <h2 className="text-xs font-bold text-[var(--ink-primary)]">
-                نیازمند توجه ({toPersianDigits(data.attentionTasks.length)})
+                نیازمند توجه ({toPersianDigits(attention.length)})
               </h2>
             </div>
-            <Link
-              href="/tasks"
+            <button type="button" onClick={() => setAllAttention(!allAttention)}
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
             >
-              <span>همه موارد</span>
+              <span>{allAttention ? "بازگشت به خانه" : "همه موارد"}</span>
               <ArrowUpLeft className="h-3 w-3" />
-            </Link>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {data.attentionTasks.map((t) => (
+            {!cards.length && <p className="text-sm text-[var(--ink-muted)]">موردی برای پیگیری باقی نمانده است.</p>}
+            {cards.map((t) => (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setFocusedTaskId(t.id)}
+                onClick={() => t.request ? setReviewId(t.request.id) : setFocusedTaskId(t.id)}
                 className="text-right rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 hover:border-amber-500/50 transition-colors cursor-pointer space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                    نیازمند توجه · {t.attentionReason}
+                    {t.request?.canReview ? "بررسی" : "نیازمند توجه"} · {t.attentionReason}
                   </span>
                   <span
                     className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium"
@@ -237,6 +245,7 @@ export default function HomePage() {
         </section>
       )}
 
+      {!allAttention && <>
       {/* Mentor Team Monitoring & Member Awareness */}
       {data.mentorPanel && (
         <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-4">
@@ -265,10 +274,11 @@ export default function HomePage() {
             <div className="lg:col-span-7 space-y-2">
               <h3 className="text-[11px] font-semibold text-[var(--ink-muted)]">
                 نیازمند پیگیری ({toPersianDigits(data.mentorPanel.attentionTasks.length)})
+                <button className="mx-3 text-[var(--accent)]" onClick={() => setAllAttention(true)}>همه موارد</button>
               </h3>
               {data.mentorPanel.attentionTasks.length === 0 ? (
                 <p className="text-xs text-[var(--ink-subtle)] py-3">
-                  همه کارهای تیم در جریان عادی است.
+                  مورد دیگری برای پیگیری وجود ندارد.
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--border-hairline)]">
@@ -697,6 +707,8 @@ export default function HomePage() {
 
       </div>
 
+      </>}
+      {review && <HomeRequest key={reviewId} task={review} onClose={() => setReviewId(null)} refresh={loadHome} />}
       <TaskDetailDrawer
         key={scope + focusedTaskId}
         taskId={focusedTask?.id ?? null}

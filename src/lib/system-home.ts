@@ -2,8 +2,8 @@ import { eventPlan } from "./event-plan";
 import { eq } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import { collaborations, prerequisites, systemTerms, taskRequests } from "@/db/system-schema";
-import { getVisibleCirclesForUser } from "./system-permissions";
-import { listTasksForUser } from "./system-tasks";
+import { activeTaskMentors, getVisibleCirclesForUser } from "./system-permissions";
+import { replacementMembers, listTasksForUser } from "./system-tasks";
 import { listMeetingsForUser } from "./system-meetings";
 import { normalizeLegacyTask } from "./legacy-demo-data";
 import { formatRelativeJalali } from "./jalali";
@@ -28,14 +28,14 @@ export function progressOf(rows: Pick<Task, "status">[]) {
 }
 
 export async function getHome(actor: string, term: typeof systemTerms.$inferSelect | null) {
-  const [entries, rows, meetings, requests, partners, edges] = await Promise.all([
+  const [entries, rows, meetings, requests, partners, edges, mentors] = await Promise.all([
     getVisibleCirclesForUser(actor), listTasksForUser(actor), listMeetingsForUser(actor),
-    systemDb.select({ taskId: taskRequests.taskId, reviewer: taskRequests.reviewerId,
+    systemDb.select({ id: taskRequests.id, reason: taskRequests.reason, createdAt: taskRequests.createdAt, taskId: taskRequests.taskId,
       requester: taskRequests.requesterId, kind: taskRequests.kind })
       .from(taskRequests).where(eq(taskRequests.status, "pending")),
     systemDb.select({ eventId: collaborations.eventId, bitId: collaborations.providingBitId })
       .from(collaborations),
-    systemDb.select().from(prerequisites),
+    systemDb.select().from(prerequisites), activeTaskMentors(),
   ]);
   const today = tehranDate(new Date());
   const bits = entries.filter(e => e.circle.kind === "bit");
@@ -57,8 +57,25 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
   // listTasksForUser applies the same task-level permissions as /api/tasks.
   const scoped = rows.filter(t => byId.has(t.eventId));
   const taskMap = new Map(scoped.map(t => [t.id, t]));
-  const pending = new Map(requests.filter(r => r.reviewer === actor || r.requester === actor ||
-    byId.get(taskMap.get(r.taskId)?.eventId ?? "")?.permissions.canManageCircle).map(r => [r.taskId, r]));
+  const mentorByRole = new Map(mentors.map(m => [m.roleId, m]));
+  const pending = new Map<string, {
+    id: string; kind: "pause" | "withdrawal"; reason: string; createdAt: string;
+    canReview: boolean; candidates: Awaited<ReturnType<typeof replacementMembers>>;
+  }>();
+  for (const r of requests) {
+    const task = taskMap.get(r.taskId);
+    if (!task || task.assigneeId !== r.requester || !["in_progress", "paused"].includes(task.status)) continue;
+    const event = byId.get(task.eventId)!;
+    const mentor = task.roleId ? mentorByRole.get(task.roleId) : undefined;
+    const reviewer = mentor?.circleId === task.eventId ? mentor.userId : event.circle.ownerId;
+    const canReview = reviewer === actor && actor !== r.requester;
+    if (!canReview && actor !== r.requester && !event.permissions.canManageCircle) continue;
+    pending.set(task.id, {
+      id: r.id, kind: r.kind, createdAt: r.createdAt, canReview,
+      reason: canReview || actor === r.requester ? r.reason : "",
+      candidates: canReview ? await replacementMembers(task) : [],
+    });
+  }
   const open = scoped.filter(t => t.status !== "cancelled" && t.status !== "completed" &&
     byId.get(t.eventId)?.circle.status === "active")
     .sort((a,b) => (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity))
@@ -69,12 +86,12 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
       const relativeDeadline = formatRelativeJalali(due ? due + "T12:00:00" : null, new Date(today + "T12:00:00"));
       const request = pending.get(t.id);
       const reason = request ? (request.kind === "pause" ? "درخواست وقفه" : "درخواست انصراف") +
-        (request.requester === actor ? " در انتظار تصمیم" : " در انتظار بررسی") :
+        (t.assigneeId === actor ? " در انتظار تصمیم" : " در انتظار بررسی") :
         t.status === "unassigned" ? "بدون مسئول" : t.status === "paused" ? "متوقف" :
         relativeDeadline.isOverdue ? "عقب‌افتاده" : "";
       const task = normalizeLegacyTask({ ...t, associationId: root?.circle.id, bitId: bit?.id, bitName: bit?.label, bitColor: bit?.color,
         relativeDeadline }, term?.id ?? "");
-      return { ...task, blockingCleared: false, attentionReason: reason, isAssignedToMe: t.assigneeId === actor,
+      return { ...task, request, blockingCleared: false, attentionReason: reason, isAssignedToMe: t.assigneeId === actor,
         mentored: (entry.isDirectOwner && entry.circle.kind === "workgroup") || !!(entry.isMember && t.roleId && entry.mentoredRoleIds.includes(t.roleId)) };
     });
   const mentorTasks = open.filter(t => t.mentored);
@@ -128,10 +145,11 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
 
   return {
     roleView, upcomingTasks: open.filter(t => t.isAssignedToMe),
-    attentionTasks: open.filter(t => t.attentionReason && !t.mentored),
+    attentionTasks: open.filter(t => t.attentionReason && (!t.mentored || t.request))
+      .sort((a,b) => Number(!!b.request?.canReview) - Number(!!a.request?.canReview)),
     mentorPanel: mentored.length ? {
       subSectionNames: mentored.map(e => e.circle.title), totalActive: mentorTasks.filter(t => t.status === "in_progress").length,
-      attentionTasks: mentorTasks.filter(t => t.attentionReason),
+      attentionTasks: mentorTasks.filter(t => t.attentionReason && !t.request),
       memberAwareness: [...members.values()],
     } : null,
     todayMeetings: agenda.filter(m => tehranDate(m.startsAt) === today),

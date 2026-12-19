@@ -20,13 +20,7 @@ import { useTheme } from "@/components/providers/theme-provider";
 import { formatJalali, toPersianDigits } from "@/lib/jalali";
 import { NotificationPopover } from "./notification-popover";
 
-const DEMO_ROLES = [
-  { username: "mahdi", label: "مهدی کریمی (دبیر انجمن)" },
-  { username: "sara", label: "سارا محمدی (کوردینیتور BitChallenge)" },
-  { username: "ali", label: "علی رضایی (عضو بیت)" },
-  { username: "hamedi", label: "دکتر حامدی (منتور)" },
-  { username: "niloofar", label: "نیلوفر راد (عضو انجمن)" },
-];
+import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 
 export function TopPill({
   onOpenAskAi,
@@ -270,9 +264,9 @@ export function TopPill({
                         }}
                         className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 text-xs text-[var(--ink-primary)] outline-none cursor-pointer"
                       >
-                        {DEMO_ROLES.map((r) => (
+                        {DEMO_ACCOUNTS.map((r) => (
                           <option key={r.username} value={r.username}>
-                            {r.label}
+                            {r.name} ({r.role})
                           </option>
                         ))}
                       </select>

@@ -1,3 +1,4 @@
+import { isDemoAccount } from "@/lib/demo-accounts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { logSystemDatabaseError, systemDb } from "@/db/system-db";
 import {
@@ -82,6 +83,7 @@ async function getProfile() {
       ? { id: root.id, title: root.title, description: root.description, ownerId: root.ownerId }
       : null,
     isSecretary,
+    demoSwitcherEnabled: process.env.ENABLE_DEMO_SWITCHER === "true" && isDemoAccount(user.id, user.username),
     canManageInvites: Boolean(inviteScope),
     unreadNotificationsCount: Number(unreadRows[0]?.count ?? 0),
     unreadMessagesCount: Number(unreadMsgRows[0]?.count ?? 0),

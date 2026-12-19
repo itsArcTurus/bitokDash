@@ -7,43 +7,7 @@ import { ArrowLeft, KeyRound, ShieldCheck, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 
-const DEMO_ACCOUNTS = [
-  {
-    username: "mahdi",
-    name: "مهدی کریمی",
-    role: "دبیر انجمن",
-    desc: "دسترسی کامل به تمام بیت‌ها، آمار کل اعضا، دوره‌ها و دعوت‌نامه",
-    color: "#254EDB",
-  },
-  {
-    username: "sara",
-    name: "سارا محمدی",
-    role: "کوردینیتور BitChallenge + عضو BitMedia",
-    desc: "مدیریت بیت‌چلنج، آمار اعضای بیت خودش، و اجرای تسک در رسانه",
-    color: "#0D9488",
-  },
-  {
-    username: "ali",
-    name: "علی رضایی",
-    role: "عضو بیت (BitChallenge + BitRoad)",
-    desc: "اجرای تسک‌های محول‌شده، درخواست وقفه و مشاهده تسک‌های من",
-    color: "#D97706",
-  },
-  {
-    username: "hamedi",
-    name: "دکتر حامدی",
-    role: "منتور تخصصی",
-    desc: "مشاهده روند پیشرفت و ثبت بازخورد و کامنت تخصصی",
-    color: "#4F46E5",
-  },
-  {
-    username: "niloofar",
-    name: "نیلوفر راد",
-    role: "عضو انجمن (پایه)",
-    desc: "مشاهده کلی تمام بیت‌ها و تسک‌ها بدون دسترسی به آمار عملکرد فردی",
-    color: "#64748B",
-  },
-];
+import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 
 export function LoginClient({
   demoSwitcherEnabled,
@@ -213,7 +177,7 @@ export function LoginClient({
               </h2>
             </div>
             <p className="text-xs text-[var(--ink-muted)] mb-4">
-              برای بررسی سطوح دسترسی تجمعی، محرمانگی آمار و داشبوردها، روی هر نقش کلیک کنید:
+              برای بررسی دسترسی‌ها، یک نقش را انتخاب کنید.
             </p>
             <div className="space-y-2">
               {DEMO_ACCOUNTS.map((acc) => (

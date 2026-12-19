@@ -550,6 +550,21 @@ export async function submitTaskRequest(input: {
   return id;
 }
 
+export async function replacementMembers(task: {
+  eventId: string; roleId: string | null; assigneeId: string | null;
+}) {
+  const members = await systemDb.selectDistinct({ id: systemUsers.id, name: systemUsers.fullName })
+    .from(circleMemberships)
+    .innerJoin(systemUsers, eq(systemUsers.id, circleMemberships.userId))
+    .where(and(
+      eq(circleMemberships.circleId, task.eventId), isNull(circleMemberships.leftAt),
+      eq(systemUsers.isActive, true),
+      task.roleId ? inArray(systemUsers.id, systemDb.select({ id: roleMembers.userId })
+        .from(roleMembers).where(and(eq(roleMembers.roleId, task.roleId), isNull(roleMembers.leftAt)))) : undefined
+    ));
+  return members.filter(m => m.id !== task.assigneeId);
+}
+
 export async function resolveTaskRequest(input: {
   actorId: string;
   requestId: string;
@@ -573,37 +588,16 @@ export async function resolveTaskRequest(input: {
   if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
   await assertEventCircle(task.eventId);
 
-  const perms = await getCirclePermissions(input.actorId, task.eventId);
-  const canResolve =
-
-    Boolean(perms?.canManageCircle) ||
-    (Boolean(task.roleId) && Boolean(perms?.canManageRole(task.roleId!)));
-  if (!canResolve) {
-    throw new Error("مجوز بررسی این درخواست را ندارید.");
+  if (input.actorId === reqRow.requesterId || input.actorId !== await findNearestTaskReviewer(task)) {
+    throw new Error("فقط مسئول مستقیم رسیدگی مجاز به تصمیم‌گیری است.");
   }
-
+  if (task.assigneeId !== reqRow.requesterId || !["in_progress", "paused"].includes(task.status)) {
+    throw new Error("وضعیت یا مسئول تسک تغییر کرده است.");
+  }
   if (input.decision === "reassigned") {
-    if (!input.newAssigneeId) {
-      throw new Error("برای واگذاری درخواست، انتخاب مسئول جدید الزامی است.");
-    }
-    if (input.newAssigneeId === reqRow.requesterId) {
-      throw new Error("مسئول جدید باید فرد دیگری باشد.");
-    }
-    await assertActiveEventMember(input.newAssigneeId, task.eventId);
-    if (task.roleId) {
-      const [roleMember] = await systemDb
-        .select({ id: roleMembers.id })
-        .from(roleMembers)
-        .where(
-          and(
-            eq(roleMembers.roleId, task.roleId),
-            eq(roleMembers.userId, input.newAssigneeId),
-            isNull(roleMembers.leftAt)
-          )
-        );
-      if (!roleMember) {
-        throw new Error("مسئول جایگزین باید دارای نقش مشابه در محدودهٔ همین Circle باشد.");
-      }
+    const candidates = await replacementMembers(task);
+    if (!input.newAssigneeId || !candidates.some(m => m.id === input.newAssigneeId)) {
+      throw new Error("جایگزین باید عضو فعال دیگری با نقش مشابه در همین دایره باشد.");
     }
   }
 
@@ -611,14 +605,22 @@ export async function resolveTaskRequest(input: {
   const note = input.decisionNote?.trim() || null;
 
   await systemDb.transaction(async (tx) => {
-    await tx
+    const [claimed] = await tx
       .update(taskRequests)
       .set({
+        reviewerId: input.actorId,
         status: input.decision,
         decisionNote: note,
         resolvedAt: now,
       })
-      .where(eq(taskRequests.id, reqRow.id));
+      .where(and(eq(taskRequests.id, reqRow.id), eq(taskRequests.status, "pending")))
+      .returning({ id: taskRequests.id });
+    if (!claimed) throw new Error("این درخواست قبلاً تعیین تکلیف شده است.");
+    const [live] = await tx.select().from(eventTasks).where(eq(eventTasks.id, task.id));
+    if (!live || live.deletedAt || live.status !== task.status || live.assigneeId !== reqRow.requesterId ||
+        live.roleId !== task.roleId || live.eventId !== task.eventId) {
+      throw new Error("تسک هم‌زمان تغییر کرده است. صفحه را تازه کنید.");
+    }
 
     if (input.decision === "approved") {
       if (reqRow.kind === "pause") {

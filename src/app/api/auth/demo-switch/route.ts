@@ -1,3 +1,4 @@
+import { isDemoAccount } from "@/lib/demo-accounts";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { logSystemDatabaseError, systemDb } from "@/db/system-db";
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
         )
       );
 
-    if (!user) {
+    if (!user || !isDemoAccount(user.id, user.username)) {
       return jsonErr("کاربر دمو در دیتابیس یافت نشد.", 404);
     }
 

@@ -168,6 +168,16 @@ export async function getVisibleCirclesForUser(actorId: string) {
   });
 }
 
+export function activeTaskMentors() {
+  return systemDb.select({ roleId: circleRoles.id, circleId: circleRoles.circleId, userId: systemUsers.id })
+    .from(circleRoles)
+    .innerJoin(systemUsers, and(eq(systemUsers.id, circleRoles.mentorId), eq(systemUsers.isActive, true)))
+    .innerJoin(circleMemberships, and(
+      eq(circleMemberships.userId, systemUsers.id), eq(circleMemberships.circleId, circleRoles.circleId),
+      isNull(circleMemberships.leftAt)
+    ));
+}
+
 /**
  * Resolves the nearest responsible reviewer for a task per spec §7.7:
  * 1) Active Mentor of task.roleId if present
@@ -178,17 +188,10 @@ export async function findNearestTaskReviewer(task: {
   roleId: string | null;
 }): Promise<string> {
   if (task.roleId) {
-    const [role] = await systemDb
-      .select({ mentorId: circleRoles.mentorId })
-      .from(circleRoles)
-      .where(eq(circleRoles.id, task.roleId));
-    if (role?.mentorId) {
-      const [mentor] = await systemDb
-        .select({ id: systemUsers.id })
-        .from(systemUsers)
-        .where(and(eq(systemUsers.id, role.mentorId), eq(systemUsers.isActive, true)));
-      if (mentor) return mentor.id;
-    }
+    const [mentor] = await activeTaskMentors().where(and(
+      eq(circleRoles.id, task.roleId), eq(circleRoles.circleId, task.eventId)
+    ));
+    if (mentor) return mentor.userId;
   }
 
   const [eventCircle] = await systemDb
