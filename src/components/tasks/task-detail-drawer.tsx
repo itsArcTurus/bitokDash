@@ -61,12 +61,16 @@ interface DependentItem {
 export function TaskDetailDrawer({
   taskId,
   allTasks = [],
+  homeTask,
+  onHomeComplete,
   onClose,
   onChanged,
   onSelectTask,
 }: {
   taskId: string | null;
   allTasks?: HydratedTask[];
+  homeTask?: HydratedTask;
+  onHomeComplete?: () => void;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
   onSelectTask?: (id: string) => void;
@@ -100,12 +104,14 @@ export function TaskDetailDrawer({
     try {
       const [detailRes, tagsRes] = await Promise.all([
         fetch(`/api/tasks/${taskId}`, { cache: "no-store" }),
-        fetch("/api/tags", { cache: "no-store" }),
+        homeTask ? null : fetch("/api/tags", { cache: "no-store" }),
       ]);
       if (detailRes.ok) {
         const d = await detailRes.json();
-        setTask(d.task);
-        setSubtasks(d.subtasks ?? []);
+        setTask(homeTask && homeTask.id === d.task.id ? homeTask : d.task);
+        setSubtasks(homeTask ? (d.subtasks ?? []).map((sub: { id: string; title: string; status: string }) => ({
+          ...sub, isCompleted: sub.status === "completed",
+        })) : d.subtasks ?? []);
         setComments(d.comments ?? []);
         setPrerequisites(d.prerequisites ?? []);
         setDependents(d.dependents ?? []);
@@ -122,14 +128,14 @@ export function TaskDetailDrawer({
           }
         }
       }
-      if (tagsRes.ok) {
+      if (tagsRes?.ok) {
         const td = await tagsRes.json();
         setAvailableTags(td.tags ?? []);
       }
     } finally {
       setLoading(false);
     }
-  }, [taskId, allTasks.length]);
+  }, [taskId, allTasks.length, homeTask]);
 
   useEffect(() => {
     if (taskId) {
@@ -148,18 +154,18 @@ export function TaskDetailDrawer({
       task.tags.some((tg) => me.permissions.mentorTagIds?.includes(tg.id))
   );
 
-  const canManageTask = Boolean(
+  const canManageTask = !homeTask && Boolean(
     task &&
       me &&
       (me.permissions.isSecretary ||
         me.permissions.coordinatedBitIds.includes(task.bitId))
   );
 
-  const canActOnTask = Boolean(
+  const canActOnTask = !homeTask && Boolean(
     task && me && (canManageTask || task.assigneeId === me.user.id)
   );
 
-  const canComment = Boolean(
+  const canComment = !homeTask && Boolean(
     task &&
       me &&
       (canActOnTask ||
@@ -450,7 +456,9 @@ export function TaskDetailDrawer({
                 <label className="block text-[11px] font-medium text-[var(--ink-muted)] mb-1">
                   وضعیت تسک
                 </label>
-                {canActOnTask ? (
+                {onHomeComplete ? (
+                  <Button size="sm" onClick={onHomeComplete}>تکمیل تسک</Button>
+                ) : canActOnTask ? (
                   <select
                     value={task.status}
                     onChange={(e) => handleStatusSelect(e.target.value as TaskStatus)}
@@ -468,7 +476,7 @@ export function TaskDetailDrawer({
                   </select>
                 ) : (
                   <Badge className={TASK_STATUS_META[task.status].pillClass}>
-                    {TASK_STATUS_META[task.status].label}
+                    {homeTask && !task.assigneeId ? "بدون مسئول" : TASK_STATUS_META[task.status].label}
                   </Badge>
                 )}
               </div>

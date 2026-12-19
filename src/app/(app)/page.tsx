@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowUpLeft,
   Check,
-  CheckCircle2,
   Circle,
   Clock,
   GitBranch,
@@ -20,144 +19,24 @@ import { Button } from "@/components/ui/button";
 import { DashboardSkeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
-import { ROLE_LABELS, TASK_STATUS_META, type TaskStatus } from "@/lib/constants";
+import { ROLE_LABELS, TASK_STATUS_META } from "@/lib/constants";
 import {
   formatJalali,
-  formatRelativeJalali,
   toPersianDigits,
 } from "@/lib/jalali";
-import type { HydratedTask } from "@/lib/task-queries";
+import type { HomeData } from "@/lib/system-home";
 
-type RoleView =
-  | "secretary"
-  | "coordinator"
-  | "bit_member"
-  | "mentor"
-  | "association_member";
-
-type HealthStatus = "healthy" | "at_risk" | "critical";
-
-interface HomeMeetingItem {
-  id: string;
-  title: string;
-  description: string;
-  location: string;
-  startsAt: string;
-  durationMinutes: number;
-  audienceType: "association" | "bit" | "custom";
-  bitId: string | null;
-  bitName: string | null;
-  bitColor: string | null;
-  tagId: string | null;
-  tagName: string | null;
-  myStatus: "invited" | "accepted" | "declined" | null;
-  isMyMeeting: boolean;
-}
-
-interface HomeEventSummary {
-  id: string;
-  name: string;
-  color: string;
-  description: string;
-  targetDate: string | null;
-  healthScore: number;
-  healthStatus: HealthStatus;
-  healthLabel: "سالم" | "نیازمند توجه" | "بحرانی";
-  healthReasons: string[];
-  progress: number;
-  totalTasks: number;
-  completedTasks: number;
-  criticalTotal: number;
-  criticalCompleted: number;
-  criticalBlocked: number;
-  criticalOverdue: number;
-  nextCriticalTask: {
-    id: string;
-    title: string;
-    status: TaskStatus;
-    bitName: string;
-    isOverdue: boolean;
-  } | null;
-  participatingBits: Array<{ id: string; label: string; color: string }>;
-}
-
-interface BitHealthItem {
-  id: string;
-  name: string;
-  slug: string;
-  color: string;
-  total: number;
-  open: number;
-  completed: number;
-  overdue: number;
-  blocked: number;
-  progress: number;
-  healthScore: number;
-  healthStatus: HealthStatus;
-  healthLabel: "سالم" | "نیازمند توجه" | "بحرانی";
-}
-
-interface HomeApiResponse {
-  roleView: RoleView;
-  todayTasks: Array<HydratedTask & { isAssignedToMe: boolean }>;
-  attentionTasks?: Array<HydratedTask & { attentionReason: string }>;
-  mentorPanel?: {
-    subSectionNames: string[];
-    totalActive: number;
-    attentionTasks: Array<HydratedTask & { mentorReason: string }>;
-    memberAwareness: Array<{
-      userId: string;
-      fullName: string;
-      activeCount: number;
-      overdueCount: number;
-      blockedCount: number;
-    }>;
-  } | null;
-  todayMeetings: HomeMeetingItem[];
-  upcomingMeetings: HomeMeetingItem[];
-  upcomingEvents: HomeEventSummary[];
-  myEvents: HomeEventSummary[];
-  rolePanel:
-    | {
-        kind: "secretary_bits";
-        bits: BitHealthItem[];
-      }
-    | {
-        kind: "coordinator_overview";
-        myBits: BitHealthItem[];
-        allEvents: HomeEventSummary[];
-      }
-    | null;
-}
-
-const ROLE_VIEW_LABELS: Record<RoleView, string> = {
+const ROLE_VIEW_LABELS = {
   secretary: ROLE_LABELS.secretary,
+  head: "هد بیت",
   coordinator: ROLE_LABELS.coordinator,
   bit_member: ROLE_LABELS.member,
   mentor: ROLE_LABELS.mentor,
   association_member: ROLE_LABELS.association_member,
 };
 
-const HEALTH_META: Record<
-  HealthStatus,
-  { pillClass: string; barClass: string }
-> = {
-  healthy: {
-    pillClass:
-      "bg-[var(--bg-recessed)] text-emerald-700 border-[var(--border-hairline)] dark:text-emerald-400",
-    barClass: "bg-emerald-600/80 dark:bg-emerald-500/80",
-  },
-  at_risk: {
-    pillClass:
-      "bg-[var(--bg-recessed)] text-amber-700 border-[var(--border-hairline)] dark:text-amber-400",
-    barClass: "bg-amber-600/80 dark:bg-amber-500/80",
-  },
-  critical: {
-    pillClass:
-      "bg-rose-500/8 text-rose-700 border-rose-500/20 dark:bg-rose-500/12 dark:text-rose-300 dark:border-rose-500/25",
-    barClass: "bg-rose-600/85 dark:bg-rose-500/85",
-  },
-};
+const progressBadge = "bg-[var(--bg-recessed)] text-emerald-700 border-[var(--border-hairline)] dark:text-emerald-400";
+const progressBar = "bg-emerald-600/80 dark:bg-emerald-500/80";
 
 function formatTimeFa(iso: string): string {
   const d = new Date(iso);
@@ -171,29 +50,30 @@ export default function HomePage() {
   const { me, selectedTermId } = useApp();
   const { showToast } = useToast();
 
-  const [data, setData] = useState<HomeApiResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const scope = JSON.stringify([me?.user.id, selectedTermId]);
+  const [result, setResult] = useState<{ scope: string; data: HomeData | null }>();
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const requestId = React.useRef(0);
+  const data = result?.scope === scope ? result.data : undefined;
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [rsvpPendingId, setRsvpPendingId] = useState<string | null>(null);
 
   const loadHome = useCallback(async () => {
-    if (!selectedTermId) return;
+    const id = ++requestId.current;
+    const query = selectedTermId ? "?termId=" + encodeURIComponent(selectedTermId) : "";
     try {
-      const res = await fetch(
-        `/api/home?termId=${encodeURIComponent(selectedTermId)}`,
-        { cache: "no-store" }
-      );
-      if (res.ok) {
-        const json: HomeApiResponse = await res.json();
-        setData(json);
-      }
-    } finally {
-      setLoading(false);
+      const res = await fetch("/api/home" + query, { cache: "no-store" });
+      if (!res.ok) throw new Error();
+      const data: HomeData = await res.json();
+      if (id === requestId.current) setResult({ scope, data });
+    } catch {
+      if (id === requestId.current) setResult({ scope, data: null });
     }
-  }, [selectedTermId]);
+  }, [scope, selectedTermId]);
 
   useEffect(() => {
-    loadHome();
+    setFocusedTaskId(null);
+    void loadHome();
   }, [loadHome]);
 
   useEffect(() => {
@@ -202,38 +82,24 @@ export default function HomePage() {
     return () => window.removeEventListener("bitok:data-changed", onDataChanged);
   }, [loadHome]);
 
-  const toggleMyTaskComplete = async (
-    task: HydratedTask & { isAssignedToMe: boolean }
-  ) => {
-    const next: TaskStatus =
-      task.status === "completed" ? "in_progress" : "completed";
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            todayTasks: prev.todayTasks.map((t) =>
-              t.id === task.id ? { ...t, status: next } : t
-            ),
-          }
-        : prev
-    );
-    const res = await fetch(`/api/tasks/${task.id}/status`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      showToast(d.error || "تغییر وضعیت تسک ناموفق بود.", "error");
+  const completeTask = async (id: string) => {
+    if (pendingId) return;
+    setPendingId(id);
+    try {
+      const res = await fetch("/api/tasks/" + encodeURIComponent(id) + "/complete", { method: "POST" });
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({}));
+        showToast(error.error || "تکمیل تسک ناموفق بود.", "error");
+        return;
+      }
+      setFocusedTaskId(current => current === id ? null : current);
+      showToast("تسک تکمیل شد.", "success");
       await loadHome();
-      return;
+    } catch {
+      showToast("ارتباط با سامانه برقرار نشد.", "error");
+    } finally {
+      setPendingId(null);
     }
-    showToast(
-      next === "completed" ? "تسک تکمیل شد." : "تسک به در حال انجام برگشت.",
-      "success"
-    );
-    window.dispatchEvent(new Event("bitok:data-changed"));
-    await loadHome();
   };
 
   const quickAcceptMeeting = async (meetingId: string) => {
@@ -251,24 +117,27 @@ export default function HomePage() {
       }
       showToast("حضور شما در جلسه ثبت شد.", "success");
       window.dispatchEvent(new Event("bitok:data-changed"));
-      await loadHome();
+    } catch {
+      showToast("ثبت تأیید حضور ناموفق بود.", "error");
     } finally {
       setRsvpPendingId(null);
     }
   };
 
-  if (loading || !data) {
-    return <DashboardSkeleton />;
-  }
+  if (data === undefined) return <DashboardSkeleton />;
+  if (!data) return (
+    <div role="alert" className="space-y-3 p-5 text-center text-sm">
+      <p>اطلاعات خانه بارگذاری نشد.</p>
+      <Button onClick={loadHome}>تلاش دوباره</Button>
+    </div>
+  );
 
-  const isSecretary = data.roleView === "secretary";
-  const isCoordinator = data.roleView === "coordinator";
-  const col1Span = isSecretary || isCoordinator ? "lg:col-span-4" : "lg:col-span-5";
-  const col2Span = isSecretary
-    ? "lg:col-span-5"
-    : isCoordinator
-      ? "lg:col-span-4"
-      : "lg:col-span-7";
+  const hasBits = data.managedBits.length > 0;
+  const col1Span = hasBits ? "lg:col-span-4" : "lg:col-span-5";
+  const col2Span = hasBits ? "lg:col-span-5" : "lg:col-span-7";
+  const focusedTask = [...data.upcomingTasks, ...data.attentionTasks, ...(data.mentorPanel?.attentionTasks ?? []),
+    ...data.myEvents.map(e => e.nextCriticalTask)].find(t => t?.id === focusedTaskId);
+  const selectedTerm = me?.terms.find(t => t.id === selectedTermId);
 
   const hasTodayMeetings = data.todayMeetings.length > 0;
   const displayedMeetings = hasTodayMeetings
@@ -290,9 +159,9 @@ export default function HomePage() {
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-xs text-[var(--ink-muted)] tabular-nums">
             امروز {formatJalali(new Date(), "long")}
-            {me?.activeTerm ? ` · ${me.activeTerm.name}` : ""}
+            {selectedTerm ? ` · ${selectedTerm.name}` : ""}
           </p>
-          {(isSecretary || isCoordinator) && (
+          {data.canCreate && (
             <Link
               href="/tasks"
               className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 h-8 text-xs font-bold text-white shadow-xs hover:opacity-95 transition-opacity"
@@ -317,7 +186,7 @@ export default function HomePage() {
               </h2>
             </div>
             <Link
-              href="/tasks?unassigned=true"
+              href="/tasks"
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
             >
               <span>همه موارد</span>
@@ -419,7 +288,7 @@ export default function HomePage() {
                         </div>
                       </div>
                       <Badge className="bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25 shrink-0">
-                        {t.mentorReason}
+                        {t.attentionReason}
                       </Badge>
                     </button>
                   ))}
@@ -479,7 +348,7 @@ export default function HomePage() {
             </h2>
             <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
               {toPersianDigits(data.todayMeetings.length)} جلسه ·{" "}
-              {toPersianDigits(data.todayTasks.length)} تسک
+              {toPersianDigits(data.upcomingTasks.length)} تسک
             </span>
           </div>
 
@@ -558,7 +427,7 @@ export default function HomePage() {
           <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
-                تسک‌های امروز
+                تسک‌های پیش رو
               </h3>
               <Link
                 href="/tasks?mine=true"
@@ -569,29 +438,29 @@ export default function HomePage() {
               </Link>
             </div>
 
-            {data.todayTasks.length === 0 ? (
+            {data.upcomingTasks.length === 0 ? (
               <div className="py-5 text-center text-xs text-[var(--ink-subtle)]">
-                همه کارهای فوری امروز انجام شده‌اند.
+                تسکی در پیش ندارید.
               </div>
             ) : (
               <div className="divide-y divide-[var(--border-hairline)]">
-                {data.todayTasks.map((t) => (
+                {data.upcomingTasks.map((t) => (
                   <div
                     key={t.id}
                     className="py-3 first:pt-0 last:pb-0 flex items-start gap-2.5"
                   >
-                    {t.isAssignedToMe && (
+                    {t.status === "in_progress" && (
                       <button
                         type="button"
-                        onClick={() => toggleMyTaskComplete(t)}
+                        onClick={() => completeTask(t.id)}
+                        aria-label={`تکمیل ${t.title}`}
+                        disabled={pendingId !== null}
+                        aria-busy={pendingId === t.id}
                         title="تکمیل سریع"
                         className="mt-0.5 text-[var(--ink-muted)] hover:text-emerald-600 cursor-pointer shrink-0 transition-colors"
                       >
-                        {t.status === "completed" ? (
-                          <CheckCircle2
-                            className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
-                            strokeWidth={1.75}
-                          />
+                        {pendingId === t.id ? (
+                          <Clock className="h-4 w-4 animate-pulse" />
                         ) : (
                           <Circle className="h-4 w-4" strokeWidth={1.75} />
                         )}
@@ -643,36 +512,6 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* Sub-section 3: Upcoming Events */}
-          {data.upcomingEvents.length > 0 && (
-            <div className="space-y-3 border-t border-[var(--border-hairline)] pt-4">
-              <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
-                رویدادهای نزدیک
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {data.upcomingEvents.map((ev) => (
-                  <Link
-                    key={ev.id}
-                    href={`/events/${ev.id}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] hover:border-[var(--border-strong)] transition-colors"
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: ev.color }}
-                    />
-                    <span className="font-medium text-[var(--ink-primary)]">
-                      {ev.name}
-                    </span>
-                    {ev.targetDate && (
-                      <span className="text-[10px] text-[var(--ink-muted)] tabular-nums">
-                        ({formatRelativeJalali(ev.targetDate).label})
-                      </span>
-                    )}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Column 2: My Involved Events */}
@@ -695,10 +534,6 @@ export default function HomePage() {
           ) : (
             <div className="divide-y divide-[var(--border-hairline)]">
               {data.myEvents.map((ev) => {
-                const health = HEALTH_META[ev.healthStatus];
-                const relTarget = ev.targetDate
-                  ? formatRelativeJalali(ev.targetDate)
-                  : null;
 
                 return (
                   <div
@@ -719,27 +554,20 @@ export default function HomePage() {
                             {ev.name}
                           </Link>
                         </div>
-                        {relTarget && (
-                          <div className="text-[11px] text-[var(--ink-muted)] tabular-nums pr-4">
-                            زمان هدف: {formatJalali(ev.targetDate, "short")} (
-                            {relTarget.label})
-                          </div>
-                        )}
+
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <Badge className={`${health.pillClass} tabular-nums`}>
-                          <span>{ev.healthLabel}</span>
-                          <span>·</span>
-                          <span>{toPersianDigits(ev.healthScore)}٪</span>
+                        <Badge className={`${progressBadge} tabular-nums`}>
+                          {toPersianDigits(ev.progress)}٪
                         </Badge>
-                        <Link
+                        {ev.canAnalyze && <Link
                           href={`/events/${ev.id}`}
                           className="inline-flex h-6 items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-[11px] font-medium text-[var(--ink-muted)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] transition-colors"
                         >
                           <GitBranch className="h-3 w-3" strokeWidth={1.75} />
                           <span>مسیر بحرانی</span>
-                        </Link>
+                        </Link>}
                       </div>
                     </div>
 
@@ -750,16 +578,14 @@ export default function HomePage() {
                           {toPersianDigits(ev.completedTasks)} از{" "}
                           {toPersianDigits(ev.totalTasks)} تسک
                         </span>
-                        <span className="font-semibold text-[var(--ink-primary)]">
-                          {toPersianDigits(ev.progress)}٪
-                        </span>
+                        {ev.personal && <span>در محدودهٔ دسترسی شما</span>}
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${ev.progress}%` }}
                           transition={{ duration: 0.3, ease: "easeOut" }}
-                          className={`h-full rounded-full ${health.barClass}`}
+                          className={`h-full rounded-full ${progressBar}`}
                         />
                       </div>
                     </div>
@@ -809,21 +635,20 @@ export default function HomePage() {
           )}
         </section>
 
-        {/* Column 3: Strictly Role-Dependent Panel (Secretary or Coordinator ONLY) */}
-        {data.rolePanel?.kind === "secretary_bits" && (
+        {hasBits && (
           <section className="lg:col-span-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                وضعیت سلامت هر بیت
+                پیشرفت بیت‌ها
               </h2>
               <span className="text-[11px] text-[var(--ink-muted)] tabular-nums">
-                {toPersianDigits(data.rolePanel.bits.length)} بیت
+                {toPersianDigits(data.managedBits.length)} بیت
               </span>
             </div>
 
             <div className="divide-y divide-[var(--border-hairline)]">
-              {data.rolePanel.bits.map((b) => {
-                const health = HEALTH_META[b.healthStatus];
+              {data.managedBits.map((b) => {
+
                 return (
                   <Link
                     key={b.id}
@@ -838,14 +663,14 @@ export default function HomePage() {
                         />
                         <span className="truncate">{b.name}</span>
                       </span>
-                      <Badge className={`${health.pillClass} text-[10px] tabular-nums shrink-0`}>
-                        {b.healthLabel} · {toPersianDigits(b.healthScore)}٪
+                      <Badge className={`${progressBadge} text-[10px] tabular-nums shrink-0`}>
+                        {toPersianDigits(b.progress)}٪
                       </Badge>
                     </div>
 
                     <div className="h-1.5 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all duration-300 ${health.barClass}`}
+                        className={`h-full rounded-full transition-all duration-300 ${progressBar}`}
                         style={{ width: `${b.progress}%` }}
                       />
                     </div>
@@ -870,117 +695,14 @@ export default function HomePage() {
           </section>
         )}
 
-        {data.rolePanel?.kind === "coordinator_overview" && (
-          <section className="lg:col-span-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-5">
-            <div className="border-b border-[var(--border-hairline)] pb-3">
-              <h2 className="text-sm font-bold text-[var(--ink-primary)]">
-                سلامت بیت من و کل رویدادها
-              </h2>
-            </div>
-
-            {/* Top block: Coordinator's own managed bits */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
-                بیت تحت هماهنگی من
-              </h3>
-              <div className="divide-y divide-[var(--border-hairline)]">
-                {data.rolePanel.myBits.map((b) => {
-                  const health = HEALTH_META[b.healthStatus];
-                  return (
-                    <Link
-                      key={b.id}
-                      href={`/bits/${b.slug}`}
-                      className="block py-3 first:pt-1 last:pb-1 group"
-                    >
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
-                          <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ backgroundColor: b.color }}
-                          />
-                          <span className="truncate">{b.name}</span>
-                        </span>
-                        <Badge className={`${health.pillClass} text-[10px] tabular-nums shrink-0`}>
-                          {b.healthLabel} · {toPersianDigits(b.healthScore)}٪
-                        </Badge>
-                      </div>
-
-                      <div className="h-1.5 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${health.barClass}`}
-                          style={{ width: `${b.progress}%` }}
-                        />
-                      </div>
-
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                        <span>{toPersianDigits(b.open)} باز</span>
-                        {b.overdue > 0 && (
-                          <span className="text-rose-600 dark:text-rose-400 font-medium">
-                            {toPersianDigits(b.overdue)} عقب‌افتاده
-                          </span>
-                        )}
-                        {b.blocked > 0 && (
-                          <span className="text-amber-700 dark:text-amber-400 font-medium">
-                            {toPersianDigits(b.blocked)} متوقف
-                          </span>
-                        )}
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Bottom block: All association events */}
-            <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-[var(--ink-muted)]">
-                  سلامت کل رویدادهای انجمن
-                </h3>
-                <span className="text-[11px] text-[var(--ink-subtle)] tabular-nums">
-                  {toPersianDigits(data.rolePanel.allEvents.length)} رویداد
-                </span>
-              </div>
-
-              {data.rolePanel.allEvents.length === 0 ? (
-                <div className="py-4 text-center text-xs text-[var(--ink-subtle)]">
-                  رویدادی ثبت نشده است.
-                </div>
-              ) : (
-                <div className="divide-y divide-[var(--border-hairline)]">
-                  {data.rolePanel.allEvents.map((ev) => {
-                    const health = HEALTH_META[ev.healthStatus];
-                    return (
-                      <Link
-                        key={ev.id}
-                        href={`/events/${ev.id}`}
-                        className="flex items-center justify-between gap-2 py-2 first:pt-1 last:pb-0 group"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ backgroundColor: ev.color }}
-                          />
-                          <span className="text-xs font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors truncate">
-                            {ev.name}
-                          </span>
-                        </div>
-                        <Badge className={`${health.pillClass} text-[10px] tabular-nums shrink-0`}>
-                          {ev.healthLabel} · {toPersianDigits(ev.healthScore)}٪
-                        </Badge>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </section>
-        )}
       </div>
 
       <TaskDetailDrawer
-        taskId={focusedTaskId}
-        allTasks={data.todayTasks}
+        key={scope + focusedTaskId}
+        taskId={focusedTask?.id ?? null}
+        homeTask={focusedTask}
+        onHomeComplete={focusedTask?.isAssignedToMe && focusedTask.status === "in_progress" && !pendingId
+          ? () => completeTask(focusedTask.id) : undefined}
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadHome}
         onSelectTask={(id) => setFocusedTaskId(id)}
