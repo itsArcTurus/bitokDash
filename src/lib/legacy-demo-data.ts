@@ -207,6 +207,57 @@ export function makeLegacyHydratedTask(
   };
 }
 
+export function normalizeLegacyTask(
+  raw: Record<string, unknown>,
+  termId = "term-1405-1"
+): HydratedTask {
+  const deadline =
+    (raw.deadline as string | null) ?? (raw.dueAt as string | null) ?? null;
+  const rawStatus = String(raw.status ?? "in_progress");
+  const mappedStatus: HydratedTask["status"] =
+    rawStatus === "paused"
+      ? "blocked"
+      : rawStatus === "unassigned"
+        ? "in_progress"
+        : (rawStatus as HydratedTask["status"]);
+  const eventId = raw.eventId as string | undefined;
+  const eventTitle = raw.eventTitle as string | undefined;
+
+  return makeLegacyHydratedTask({
+    id: String(raw.id ?? ""),
+    title: String(raw.title ?? ""),
+    description: String(raw.description ?? ""),
+    associationId: String(raw.associationId ?? "c-assoc"),
+    termId: String(raw.termId ?? termId),
+    bitId: String(raw.bitId ?? eventId ?? "c-bitchallenge"),
+    bitName: String(raw.bitName ?? eventTitle ?? "بیتوک"),
+    bitColor: String(raw.bitColor ?? "#254EDB"),
+    status: mappedStatus,
+    priority: (raw.priority as HydratedTask["priority"]) ?? "normal",
+    assigneeId: (raw.assigneeId as string | null) ?? null,
+    assigneeName: (raw.assigneeName as string | null) ?? null,
+    assigneeAvatarColor: (raw.assigneeAvatarColor as string | null) ?? "#254EDB",
+    creatorId: String(raw.creatorId ?? raw.createdById ?? ""),
+    creatorName: String(raw.creatorName ?? "سیستم"),
+    deadline,
+    relativeDeadline:
+      (raw.relativeDeadline as HydratedTask["relativeDeadline"]) ??
+      formatRelativeJalali(deadline),
+    completedAt: (raw.completedAt as string | null) ?? null,
+    deletedAt: (raw.deletedAt as string | null) ?? null,
+    createdAt: String(raw.createdAt ?? new Date().toISOString()),
+    updatedAt: String(raw.updatedAt ?? new Date().toISOString()),
+    tags: Array.isArray(raw.tags)
+      ? (raw.tags as HydratedTask["tags"])
+      : eventId && eventTitle
+        ? [{ id: eventId, name: eventTitle, color: "#254EDB" }]
+        : [],
+    subtasksTotal: Number(raw.subtasksTotal ?? 0),
+    subtasksDone: Number(raw.subtasksDone ?? 0),
+    commentsCount: Number(raw.commentsCount ?? 0),
+  });
+}
+
 export function getDemoHomePayload(userId: string, isSecretary: boolean) {
   const todayTasks = [
     makeLegacyHydratedTask({

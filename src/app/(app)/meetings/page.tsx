@@ -30,6 +30,7 @@ import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { MeetingModal } from "@/components/meetings/meeting-modal";
 import { formatJalali, formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
 import type { HydratedTask } from "@/lib/task-queries";
+import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
 
 export interface MeetingAttendee {
   userId: string;
@@ -129,7 +130,26 @@ function MeetingsPageInner() {
 
       if (meetingsRes.ok) {
         const md = await meetingsRes.json();
-        const nextMeetings: MeetingItem[] = md.meetings ?? [];
+        const nextMeetings: MeetingItem[] = (md.meetings ?? []).map(
+          (m: Record<string, unknown>) => ({
+            id: String(m.id ?? ""),
+            title: String(m.title ?? ""),
+            description: String(m.description ?? ""),
+            location: String(m.location ?? ""),
+            startsAt: String(m.startsAt ?? new Date().toISOString()),
+            durationMinutes: Number(m.durationMinutes ?? 60),
+            audienceType:
+              m.audienceType === "circle" ? "bit" : (m.audienceType as "association" | "bit" | "custom") ?? "association",
+            bitId: (m.bitId as string | null) ?? (m.circleId as string | null) ?? null,
+            bitName: (m.bitName as string | null) ?? null,
+            bitColor: (m.bitColor as string | null) ?? "#254EDB",
+            tagId: (m.tagId as string | null) ?? null,
+            tagName: (m.tagName as string | null) ?? null,
+            myStatus: (m.myStatus as "invited" | "accepted" | "declined" | null) ?? "accepted",
+            isMyMeeting: Boolean(m.isMyMeeting ?? true),
+            attendees: Array.isArray(m.attendees) ? m.attendees : [],
+          })
+        );
         setMeetings(nextMeetings);
         setSelectedMeeting((prev) =>
           prev ? nextMeetings.find((m) => m.id === prev.id) ?? null : null
@@ -137,7 +157,11 @@ function MeetingsPageInner() {
       }
       if (tasksRes.ok) {
         const td = await tasksRes.json();
-        setTasks(td.tasks ?? []);
+        setTasks(
+          (td.tasks ?? []).map((t: Record<string, unknown>) =>
+            normalizeLegacyTask(t, selectedTermId)
+          )
+        );
       }
     } finally {
       setLoading(false);

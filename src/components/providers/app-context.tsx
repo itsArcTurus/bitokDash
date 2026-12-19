@@ -117,6 +117,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (!res.ok) return;
       const raw = await res.json();
+      let resolvedMembers: AppMember[] = Array.isArray(raw.members) ? raw.members : [];
+      if (resolvedMembers.length === 0) {
+        const memRes = await fetch("/api/members", { cache: "no-store" }).catch(() => null);
+        if (memRes?.ok) {
+          const md = await memRes.json().catch(() => ({}));
+          if (Array.isArray(md.members)) resolvedMembers = md.members;
+        }
+      }
       const circles: Array<{
         id: string;
         kind: string;
@@ -219,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           canCreateAnyMeeting: isCoreCircle,
         },
         bits,
-        members: Array.isArray(raw.members) ? raw.members : [],
+        members: resolvedMembers,
       };
       setMe(data);
       setSelectedTermId((prev) => {

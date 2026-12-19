@@ -14,6 +14,7 @@ import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
 import { ROLE_LABELS } from "@/lib/constants";
 import type { HydratedTask } from "@/lib/task-queries";
+import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
 import type { MemberWorkloadRow } from "@/lib/workload-analytics";
 
 interface BitSubSectionTag {
@@ -83,7 +84,11 @@ export default function BitDetailPage() {
         ]);
         if (tRes.ok) {
           const td = await tRes.json();
-          setTasks(td.tasks ?? []);
+          setTasks(
+            (td.tasks ?? []).map((t: Record<string, unknown>) =>
+              normalizeLegacyTask(t, selectedTermId)
+            )
+          );
         }
         if (tagsRes.ok) {
           const tgd = await tagsRes.json();
