@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build && tsx src/db/release-demo.ts",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
