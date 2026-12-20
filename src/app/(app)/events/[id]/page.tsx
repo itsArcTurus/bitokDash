@@ -1,46 +1,111 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { motion } from "motion/react";
 import {
   Activity,
-  AlertOctagon,
   AlertTriangle,
-  Calendar,
+  Archive,
   CheckCircle2,
   ChevronLeft,
   GitBranch,
+  Handshake,
   ListChecks,
+  Lock,
+  Plus,
+  RotateCcw,
+  Trash2,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { CriticalPathGraph } from "@/components/events/critical-path-graph";
+import { TaskTable, type V2TaskTableMeta } from "@/components/tasks/task-table";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import type { TaskStatus } from "@/lib/constants";
-import type { EventCriticalPathResult } from "@/lib/critical-path";
 import {
-  formatJalali,
-  formatRelativeJalali,
-  toPersianDigits,
-} from "@/lib/jalali";
+  buildArchifyWorkflowJson,
+  computeEventCriticalPath,
+  type CriticalPathTaskInput,
+} from "@/lib/critical-path";
+import { formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
+import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
+import type { HydratedTask } from "@/lib/task-queries";
 
-interface AvailableTaskOption {
+type V2Status = "in_progress" | "unassigned" | "paused" | "completed" | "cancelled";
+
+interface CircleSummary {
   id: string;
+  parentId: string | null;
+  kind: "association" | "bit" | "event" | "workgroup";
   title: string;
-  bitName: string;
-  status: TaskStatus;
+  description: string;
+  slug: string | null;
+  termId: string | null;
+  ownerId: string;
+  ownerName?: string;
+  status: "active" | "completed" | "archived";
+  permissions: { canView: boolean; canManageCircle: boolean };
 }
 
-interface CriticalPathApiPayload {
-  analysis: EventCriticalPathResult;
-  archifyWorkflow: Record<string, unknown>;
-  availableTasks: AvailableTaskOption[];
+interface RawEventTask {
+  id: string;
+  eventId: string;
+  parentTaskId: string | null;
+  roleId: string | null;
+  roleTitle?: string | null;
+  title: string;
+  description: string;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  status: V2Status;
+  durationDays: number | null;
+  dueAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  subtasksTotal?: number;
+  subtasksDone?: number;
+}
+
+interface CircleMemberRow {
+  userId: string;
+  fullName: string;
+  leftAt: string | null;
+}
+
+interface CircleRoleRow {
+  id: string;
+  title: string;
+  description: string;
+  mentorId: string | null;
+  mentorName?: string | null;
+}
+
+interface CollaborationRow {
+  id: string;
+  eventId: string;
+  requestingBitId: string;
+  requestingBitTitle: string;
+  providingBitId: string;
+  providingBitTitle: string;
+  mode: "outsourcing" | "mentorship";
+  representativeId: string | null;
+  representativeName: string | null;
+  description: string;
+}
+
+interface PlanningEdge {
+  taskId: string;
+  requiresId: string;
 }
 
 const HEALTH_PILL_META = {
@@ -64,113 +129,548 @@ const HEALTH_PILL_META = {
   },
 } as const;
 
-export default function EventCriticalPathPage() {
+const V2_STATUS_META: Record<V2Status, { label: string; pillClass: string }> = {
+  in_progress: {
+    label: "در حال انجام",
+    pillClass: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300",
+  },
+  unassigned: {
+    label: "بدون مسئول",
+    pillClass: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300",
+  },
+  paused: {
+    label: "متوقف",
+    pillClass: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300",
+  },
+  completed: {
+    label: "تکمیل‌شده",
+    pillClass: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300",
+  },
+  cancelled: {
+    label: "لغوشده",
+    pillClass: "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300",
+  },
+};
+
+export default function EventDetailPage() {
   const params = useParams<{ id: string }>();
-  const eventId = params?.id;
-  const { me, selectedTermId } = useApp();
+  const eventId = params?.id ?? "";
+  const { me, selectedTermId, refreshMe } = useApp();
   const { showToast } = useToast();
 
-  const [data, setData] = useState<CriticalPathApiPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFoundError, setNotFoundError] = useState<string | null>(null);
-  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [circles, setCircles] = useState<CircleSummary[]>([]);
+  const [eventCircle, setEventCircle] = useState<CircleSummary | null>(null);
+  const [rawTasks, setRawTasks] = useState<RawEventTask[]>([]);
+  const [edges, setEdges] = useState<PlanningEdge[]>([]);
+  const [removedTasks, setRemovedTasks] = useState<RawEventTask[]>([]);
+  const [members, setMembers] = useState<CircleMemberRow[]>([]);
+  const [roles, setRoles] = useState<CircleRoleRow[]>([]);
+  const [collaborations, setCollaborations] = useState<CollaborationRow[]>([]);
+  const [pendingRequestTaskIds, setPendingRequestTaskIds] = useState<Set<string>>(new Set());
 
-  const ignoreNextSyncRef = useRef(false);
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Add Task Form
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDesc, setTaskDesc] = useState("");
+  const [taskRoleId, setTaskRoleId] = useState("");
+  const [taskAssigneeId, setTaskAssigneeId] = useState("");
+  const [taskDueAt, setTaskDueAt] = useState<string | null>(null);
+
+  // Add Collaboration Form
+  const [collabBitId, setCollabBitId] = useState("");
+  const [collabMode, setCollabMode] = useState<"outsourcing" | "mentorship">("outsourcing");
+  const [collabRepId, setCollabRepId] = useState("");
+  const [collabDesc, setCollabDesc] = useState("");
+
+  // Add Member & Role Forms
+  const [newMemberId, setNewMemberId] = useState("");
+  const [newRoleTitle, setNewRoleTitle] = useState("");
+  const [newRoleMentorId, setNewRoleMentorId] = useState("");
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
     try {
-      const qs = selectedTermId
-        ? `?termId=${encodeURIComponent(selectedTermId)}`
-        : "";
-      const res = await fetch(`/api/events/${eventId}/critical-path${qs}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setNotFoundError(err.error || "رویداد یافت نشد.");
-        setData(null);
+      const [circlesRes, detailRes, tasksRes, planRes, removedRes, collabRes, reqRes] =
+        await Promise.all([
+          fetch("/api/circles", { cache: "no-store" }),
+          fetch(`/api/circles/${encodeURIComponent(eventId)}`, { cache: "no-store" }),
+          fetch(`/api/tasks?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" }),
+          fetch(`/api/planning?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" }),
+          fetch("/api/planning", { cache: "no-store" }),
+          fetch(`/api/collaborations?circleId=${encodeURIComponent(eventId)}`, {
+            cache: "no-store",
+          }),
+          fetch("/api/requests", { cache: "no-store" }),
+        ]);
+
+      if (!detailRes.ok) {
+        const err = await detailRes.json().catch(() => ({}));
+        setNotFoundError(err.error || "رویداد یافت نشد یا دسترسی ندارید.");
+        setEventCircle(null);
         return;
       }
-      const payload: CriticalPathApiPayload = await res.json();
-      setData(payload);
+
+      const detail = await detailRes.json();
+      const allCircles: CircleSummary[] = circlesRes.ok
+        ? (await circlesRes.json()).circles ?? []
+        : [];
+      setCircles(allCircles);
+
+      const foundSummary = allCircles.find((c) => c.id === eventId);
+      const circleObj: CircleSummary = {
+        ...(detail.circle as CircleSummary),
+        permissions: foundSummary?.permissions ?? {
+          canView: true,
+          canManageCircle: Boolean(me?.circles.find((c) => c.id === eventId)?.permissions.canManageCircle),
+        },
+      };
+      setEventCircle(circleObj);
       setNotFoundError(null);
+
+      const activeMembers: CircleMemberRow[] = (detail.members ?? []).filter(
+        (m: CircleMemberRow) => !m.leftAt
+      );
+      if (
+        circleObj.ownerId &&
+        !activeMembers.some((m) => m.userId === circleObj.ownerId)
+      ) {
+        const ownerUser = me?.members.find((u) => u.id === circleObj.ownerId);
+        activeMembers.unshift({
+          userId: circleObj.ownerId,
+          fullName: ownerUser?.fullName ?? "مسئول رویداد",
+          leftAt: null,
+        });
+      }
+      setMembers(activeMembers);
+      setRoles(detail.roles ?? []);
+
+      if (tasksRes.ok) {
+        const td = await tasksRes.json();
+        setRawTasks(td.tasks ?? []);
+      }
+      if (planRes.ok) {
+        const pd = await planRes.json();
+        setEdges(pd.edges ?? []);
+      } else {
+        setEdges([]);
+      }
+      if (removedRes.ok) {
+        const rd = await removedRes.json();
+        setRemovedTasks(
+          (rd.removed ?? []).filter((t: RawEventTask) => t.eventId === eventId)
+        );
+      }
+      if (collabRes.ok) {
+        const cd = await collabRes.json();
+        setCollaborations(cd.collaborations ?? []);
+      }
+      if (reqRes.ok) {
+        const rq = await reqRes.json();
+        setPendingRequestTaskIds(
+          new Set(
+            (rq.requests ?? [])
+              .filter((r: { status: string }) => r.status === "pending")
+              .map((r: { taskId: string }) => r.taskId)
+          )
+        );
+      }
     } finally {
       setLoading(false);
     }
-  }, [eventId, selectedTermId]);
+  }, [eventId, me?.circles, me?.members]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
+    const onRefresh = () => void loadData();
+    window.addEventListener("bitok:data-changed", onRefresh);
+    return () => window.removeEventListener("bitok:data-changed", onRefresh);
   }, [loadData]);
 
-  useEffect(() => {
-    const onDataChanged = () => {
-      if (ignoreNextSyncRef.current) {
-        ignoreNextSyncRef.current = false;
-        return;
-      }
-      loadData();
-    };
-    window.addEventListener("bitok:data-changed", onDataChanged);
-    return () => window.removeEventListener("bitok:data-changed", onDataChanged);
-  }, [loadData]);
-
-  const isManager = Boolean(
-    me?.permissions.isSecretary ||
-      (me?.permissions.coordinatedBitIds.length ?? 0) > 0
+  const meCircle = useMemo(
+    () => me?.circles.find((c) => c.id === eventId),
+    [me?.circles, eventId]
+  );
+  const mentoredRoleIds = useMemo(
+    () => meCircle?.mentoredRoleIds ?? [],
+    [meCircle?.mentoredRoleIds]
   );
 
-  const handleAddDependencyDirect = async (
-    dependsOnTaskId: string,
-    taskId: string
-  ) => {
-    if (!eventId) return;
-    const res = await fetch(`/api/events/${eventId}/dependencies`, {
+  const isEventActive = eventCircle?.status === "active";
+  const canManageCircle = Boolean(
+    meCircle?.permissions.canManageCircle ?? eventCircle?.permissions.canManageCircle
+  );
+  const canCreateTask = isEventActive && (canManageCircle || mentoredRoleIds.length > 0);
+
+  const selectableRolesForCreate = canManageCircle
+    ? roles
+    : roles.filter((r) => mentoredRoleIds.includes(r.id));
+
+  useEffect(() => {
+    if (!canManageCircle && mentoredRoleIds.length > 0 && !taskRoleId) {
+      setTaskRoleId(mentoredRoleIds[0]);
+    }
+  }, [canManageCircle, mentoredRoleIds, taskRoleId]);
+
+  const parentCircle = useMemo(
+    () => circles.find((c) => c.id === eventCircle?.parentId) ?? null,
+    [circles, eventCircle?.parentId]
+  );
+  const bitCircles = useMemo(
+    () => circles.filter((c) => c.kind === "bit"),
+    [circles]
+  );
+
+  // Critical Path computation from real v2 tasks & planning edges
+  const { analysis, archifyWorkflow } = useMemo(() => {
+    if (!eventCircle) {
+      return { analysis: null, archifyWorkflow: {} };
+    }
+    const bitName = parentCircle?.title ?? eventCircle.title;
+    const bitId = parentCircle?.id ?? eventCircle.id;
+    const bitColor = "#254EDB";
+
+    const cpTasks: CriticalPathTaskInput[] = rawTasks.map((t) => {
+      const rel = formatRelativeJalali(t.dueAt);
+      const cpStatus: TaskStatus =
+        t.status === "paused"
+          ? "blocked"
+          : t.status === "unassigned"
+            ? "in_progress"
+            : t.status;
+      return {
+        id: t.id,
+        title: t.title,
+        bitId,
+        bitName,
+        bitColor,
+        status: cpStatus,
+        priority: "normal",
+        assigneeName: t.assigneeName,
+        deadline: t.dueAt,
+        createdAt: t.createdAt,
+        isOverdue: rel.isOverdue && t.status !== "completed" && t.status !== "cancelled",
+        pauseReason: t.status === "paused" ? "متوقف" : null,
+      };
+    });
+
+    const computed = computeEventCriticalPath({
+      event: {
+        id: eventCircle.id,
+        name: eventCircle.title,
+        color: bitColor,
+        description: eventCircle.description,
+        targetDate: null,
+      },
+      tasks: cpTasks,
+      edges: edges.map((e) => ({ fromTaskId: e.requiresId, toTaskId: e.taskId })),
+    });
+    return {
+      analysis: computed,
+      archifyWorkflow: buildArchifyWorkflowJson(computed),
+    };
+  }, [eventCircle, parentCircle, rawTasks, edges]);
+
+  const rawById = useMemo(
+    () => new Map(rawTasks.map((t) => [t.id, t])),
+    [rawTasks]
+  );
+
+  const { hydratedTasks, v2MetaById, eligibleMembersByTaskId } = useMemo(() => {
+    const meta: Record<string, V2TaskTableMeta> = {};
+    const membersOpts = members.map((m) => ({ id: m.userId, fullName: m.fullName }));
+    const eligible: Record<string, Array<{ id: string; fullName: string }>> = {};
+    const list: HydratedTask[] = rawTasks.map((t) => {
+      meta[t.id] = {
+        status: t.status,
+        label: V2_STATUS_META[t.status].label,
+        pillClass: V2_STATUS_META[t.status].pillClass,
+        hasPendingRequest: pendingRequestTaskIds.has(t.id),
+        roleTitle: t.roleTitle ?? null,
+        isLocked: !isEventActive,
+      };
+      eligible[t.id] = membersOpts;
+      return normalizeLegacyTask(
+        {
+          ...t,
+          bitId: parentCircle?.id ?? eventCircle?.id ?? "",
+          bitName: parentCircle?.title ?? "انجمن",
+        },
+        selectedTermId ?? ""
+      );
+    });
+    return { hydratedTasks: list, v2MetaById: meta, eligibleMembersByTaskId: eligible };
+  }, [rawTasks, members, pendingRequestTaskIds, isEventActive, parentCircle, eventCircle?.id, selectedTermId]);
+
+  const canManageTask = useCallback(
+    (task: HydratedTask) => {
+      if (!isEventActive) return false;
+      if (canManageCircle) return true;
+      const rt = rawById.get(task.id);
+      return Boolean(rt?.roleId && mentoredRoleIds.includes(rt.roleId));
+    },
+    [isEventActive, canManageCircle, rawById, mentoredRoleIds]
+  );
+
+  const canCompleteTask = useCallback(
+    (task: HydratedTask) => {
+      const rt = rawById.get(task.id);
+      if (!isEventActive || !rt || rt.status === "cancelled" || !rt.assigneeId) return false;
+      return canManageTask(task) || rt.assigneeId === me?.user.id;
+    },
+    [isEventActive, rawById, canManageTask, me?.user.id]
+  );
+
+  const updateDependencies = async (taskId: string, nextRequires: string[]) => {
+    const rt = rawById.get(taskId);
+    if (!rt) return;
+    const dueIso = rt.dueAt
+      ? new Date(rt.dueAt).toISOString()
+      : new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const res = await fetch("/api/planning", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        taskId,
-        dependsOnTaskId,
-        action: "add",
-        termId: selectedTermId,
+        action: "plan",
+        id: taskId,
+        durationDays: Math.max(1, rt.durationDays ?? 2),
+        dueAt: dueIso,
+        requires: nextRequires,
       }),
     });
-    const payload = await res.json();
+    const d = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToast(payload.error || "خطا در ثبت پیش‌نیاز.", "error");
+      showToast(d.error || "ثبت وابستگی ممکن نشد.", "error");
       return;
     }
-    setData(payload);
-    showToast("پیش‌نیاز ثبت شد.", "success");
-    ignoreNextSyncRef.current = true;
-    window.dispatchEvent(new Event("bitok:data-changed"));
+    showToast("وابستگی مسیر بحرانی به‌روزرسانی شد.", "success");
+    await loadData();
   };
 
-  const handleRemoveDependency = async (
-    dependsOnTaskId: string,
-    taskId: string
-  ) => {
-    if (!eventId) return;
-    const res = await fetch(`/api/events/${eventId}/dependencies`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        taskId,
-        dependsOnTaskId,
-        action: "remove",
-        termId: selectedTermId,
-      }),
-    });
-    const payload = await res.json();
-    if (!res.ok) {
-      showToast(payload.error || "خطا در حذف وابستگی.", "error");
+  const handleAddDependencyDirect = async (dependsOnTaskId: string, taskId: string) => {
+    const current = edges.filter((e) => e.taskId === taskId).map((e) => e.requiresId);
+    if (current.includes(dependsOnTaskId)) return;
+    await updateDependencies(taskId, [...current, dependsOnTaskId]);
+  };
+
+  const handleRemoveDependency = async (dependsOnTaskId: string, taskId: string) => {
+    const current = edges
+      .filter((e) => e.taskId === taskId && e.requiresId !== dependsOnTaskId)
+      .map((e) => e.requiresId);
+    await updateDependencies(taskId, current);
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!taskTitle.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: taskTitle.trim(),
+          description: taskDesc.trim(),
+          roleId: taskRoleId || null,
+          assigneeId: taskAssigneeId || null,
+          dueAt: taskDueAt,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "ساخت تسک ناموفق بود.", "error");
+        return;
+      }
+      setTaskTitle("");
+      setTaskDesc("");
+      setTaskDueAt(null);
+      showToast("تسک جدید در رویداد ثبت شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSoftDeleteTask = async (taskId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", id: taskId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "حذف تسک ممکن نشد.", "error");
+        return;
+      }
+      showToast("تسک به فهرست حذف‌شده‌های رویداد منتقل شد.", "info");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreTask = async (taskId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/planning", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore", id: taskId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "بازیابی تسک ممکن نشد.", "error");
+        return;
+      }
+      showToast("تسک بازیابی شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleComplete = async (task: HydratedTask) => {
+    const rt = rawById.get(task.id);
+    if (!rt) return;
+    if (rt.status === "completed") {
+      showToast("برای تغییر مجدد تسک تکمیل‌شده از جزئیات تسک استفاده کنید.", "info");
       return;
     }
-    setData(payload);
-    showToast("پیش‌نیاز حذف شد.", "info");
-    ignoreNextSyncRef.current = true;
-    window.dispatchEvent(new Event("bitok:data-changed"));
+    const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(d.error || "تکمیل تسک مجاز نبود.", "error");
+      return;
+    }
+    showToast("تسک تکمیل شد.", "success");
+    await loadData();
+  };
+
+  const handleInlineAssign = async (taskId: string, assigneeId: string | null) => {
+    const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/assign`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assigneeId }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(d.error || "تغییر مسئول ناموفق بود.", "error");
+      return;
+    }
+    showToast("مسئول تسک تغییر کرد.", "success");
+    await loadData();
+  };
+
+  const handleCreateCollaboration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eventCircle?.parentId || !collabBitId || collabDesc.trim().length < 2) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/collaborations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          requestingBitId: eventCircle.parentId,
+          providingBitId: collabBitId,
+          mode: collabMode,
+          representativeId: collabRepId || null,
+          description: collabDesc.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "ثبت همکاری ناموفق بود.", "error");
+        return;
+      }
+      setCollabDesc("");
+      setCollabRepId("");
+      showToast("همکاری بین‌بیتی ثبت شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemberId) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: newMemberId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "افزودن عضو ناموفق بود.", "error");
+        return;
+      }
+      setNewMemberId("");
+      showToast("عضو به رویداد اضافه شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRoleTitle.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}/roles`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newRoleTitle.trim(),
+          mentorId: newRoleMentorId || null,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "ایجاد نقش ناموفق بود.", "error");
+        return;
+      }
+      setNewRoleTitle("");
+      setNewRoleMentorId("");
+      showToast("نقش کاری جدید ساخته شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLifecycle = async (action: "complete" | "archive") => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}/${action}`, {
+        method: "POST",
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "تغییر وضعیت رویداد ناموفق بود.", "error");
+        return;
+      }
+      showToast(
+        action === "complete" ? "رویداد تکمیل شد." : "رویداد آرشیو شد.",
+        "success"
+      );
+      await loadData();
+      await refreshMe();
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (loading) {
@@ -178,32 +678,27 @@ export default function EventCriticalPathPage() {
       <div className="space-y-5">
         <Skeleton className="h-8 w-56 rounded-lg" />
         <Skeleton className="h-36 rounded-2xl" />
-        <Skeleton className="h-14 rounded-2xl" />
-        <Skeleton className="h-[440px] rounded-2xl" />
+        <Skeleton className="h-64 rounded-2xl" />
       </div>
     );
   }
 
-  if (!data || notFoundError) {
+  if (!eventCircle || !analysis || notFoundError) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
-          <Link href="/dashboard" className="hover:text-[var(--ink-primary)]">
-            داشبورد
-          </Link>
-          <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <Link href="/tags" className="hover:text-[var(--ink-primary)]">
-            رویدادها و تگ‌ها
+          <Link href="/events" className="hover:text-[var(--ink-primary)]">
+            رویدادها
           </Link>
         </div>
         <EmptyState
           icon={GitBranch}
           title={notFoundError || "رویداد یافت نشد"}
-          description="ممکن است این رویداد حذف شده باشد یا در این انجمن دسترسی نداشته باشید."
+          description="ممکن است این رویداد حذف شده باشد یا در این دایره دسترسی نداشته باشید."
           action={
-            <Link href="/tags">
+            <Link href="/events">
               <Button variant="secondary" size="sm">
-                بازگشت به رویدادها و تگ‌ها
+                بازگشت به رویدادها
               </Button>
             </Link>
           }
@@ -212,115 +707,97 @@ export default function EventCriticalPathPage() {
     );
   }
 
-  const { analysis, archifyWorkflow } = data;
-  const { event, stats } = analysis;
   const healthMeta = HEALTH_PILL_META[analysis.healthStatus];
-
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const dashOffset =
     circumference - (Math.max(0, Math.min(100, analysis.healthScore)) / 100) * circumference;
+  const nonMembers = (me?.members ?? []).filter(
+    (u) => !members.some((m) => m.userId === u.id)
+  );
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb */}
-      <nav
-        aria-label="مسیر صفحه"
-        className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]"
-      >
+      {/* Breadcrumb + Lifecycle Controls */}
+      <nav className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
         <div className="flex items-center gap-1.5">
-          <Link
-            href="/dashboard"
-            className="hover:text-[var(--ink-primary)] transition-colors"
-          >
-            داشبورد
+          <Link href="/events" className="hover:text-[var(--ink-primary)]">
+            رویدادها
           </Link>
-          <ChevronLeft className="h-3.5 w-3.5 text-[var(--ink-subtle)]" strokeWidth={1.75} />
-          <Link
-            href="/tags"
-            className="hover:text-[var(--ink-primary)] transition-colors"
-          >
-            رویدادها و تگ‌ها
-          </Link>
-          <ChevronLeft className="h-3.5 w-3.5 text-[var(--ink-subtle)]" strokeWidth={1.75} />
+          <ChevronLeft className="h-3.5 w-3.5 text-[var(--ink-subtle)]" />
           <span className="font-semibold text-[var(--ink-primary)]">
-            {event.name}
+            {eventCircle.title}
           </span>
         </div>
 
-        <Link href={`/tasks?tagId=${event.id}`}>
-          <Button size="sm" variant="outline">
-            <ListChecks className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>لیست تسک‌های رویداد</span>
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageCircle && isEventActive && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void handleLifecycle("complete")}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>تکمیل رویداد</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void handleLifecycle("archive")}
+              >
+                <Archive className="h-3.5 w-3.5" />
+                <span>آرشیو</span>
+              </Button>
+            </>
+          )}
+          <Link href={`/tasks?tagId=${eventCircle.id}`}>
+            <Button size="sm" variant="outline">
+              <ListChecks className="h-3.5 w-3.5" />
+              <span>بورد تسک‌ها</span>
+            </Button>
+          </Link>
+        </div>
       </nav>
 
-      {/* Event Header + Health Hero Card */}
+      {/* Hero Health Card */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          {/* Event Identity */}
           <div className="space-y-2.5 min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span
-                className="h-3.5 w-3.5 rounded-full shrink-0"
-                style={{ backgroundColor: event.color }}
-              />
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-bold text-[var(--ink-primary)]">
-                {event.name}
+                {eventCircle.title}
               </h1>
               <Badge className={healthMeta.pillClass}>
-                <Activity className="h-3 w-3" strokeWidth={2} />
+                <Activity className="h-3 w-3" />
                 <span>{analysis.healthLabel}</span>
               </Badge>
-            </div>
-
-            {event.description && (
-              <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-6 max-w-2xl">
-                {event.description}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--ink-muted)] tabular-nums pt-0.5">
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-[var(--ink-subtle)]" strokeWidth={1.75} />
-                {event.targetDate ? (
-                  <>
-                    <span>تاریخ هدف: {formatJalali(event.targetDate, "long")}</span>
-                    <span className="text-[var(--ink-subtle)]">
-                      ({formatRelativeJalali(event.targetDate).label})
-                    </span>
-                  </>
-                ) : (
-                  <span>تاریخ هدف ثبت نشده است</span>
-                )}
-              </span>
-              {analysis.nextCriticalTask && (
-                <button
-                  type="button"
-                  onClick={() => setFocusedTaskId(analysis.nextCriticalTask!.id)}
-                  className="inline-flex items-center gap-1.5 text-[var(--accent)] font-medium hover:underline cursor-pointer"
-                >
-                  <GitBranch className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>گلوگاه فعال: {analysis.nextCriticalTask.title}</span>
-                </button>
+              {parentCircle && (
+                <Badge className="bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]">
+                  بیت اصلی: {parentCircle.title}
+                </Badge>
+              )}
+              {!isEventActive && (
+                <Badge className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300">
+                  <Lock className="h-3 w-3" />
+                  <span>{eventCircle.status === "completed" ? "تکمیل‌شده" : "آرشیوشده"}</span>
+                </Badge>
               )}
             </div>
+            {eventCircle.description && (
+              <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-6 max-w-2xl">
+                {eventCircle.description}
+              </p>
+            )}
           </div>
 
-          {/* Health Score Ring + 4 Mini Stats */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 lg:gap-5 border-t lg:border-t-0 lg:border-r border-[var(--border-hairline)] pt-4 lg:pt-0 lg:pr-6">
             <div className="flex items-center gap-3.5 shrink-0">
               <div className="relative h-20 w-20 flex items-center justify-center">
                 <svg className="h-20 w-20 -rotate-90" viewBox="0 0 84 84">
-                  <circle
-                    cx="42"
-                    cy="42"
-                    r={radius}
-                    fill="none"
-                    stroke="var(--bg-recessed)"
-                    strokeWidth="7"
-                  />
+                  <circle cx="42" cy="42" r={radius} fill="none" stroke="var(--bg-recessed)" strokeWidth="7" />
                   <motion.circle
                     cx="42"
                     cy="42"
@@ -339,102 +816,381 @@ export default function EventCriticalPathPage() {
                   <span className="text-lg font-extrabold text-[var(--ink-primary)] leading-none">
                     {toPersianDigits(analysis.healthScore)}٪
                   </span>
-                  <span className="text-[10px] text-[var(--ink-muted)] mt-0.5">
-                    سلامت
-                  </span>
-                </div>
-              </div>
-              <div className="sm:hidden">
-                <div className="text-xs font-bold text-[var(--ink-primary)]">
-                  شاخص سلامت رویداد
-                </div>
-                <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  وضعیت فعلی: {analysis.healthLabel}
+                  <span className="text-[10px] text-[var(--ink-muted)] mt-0.5">سلامت</span>
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 tabular-nums">
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--ink-muted)]">کل تسک‌ها</div>
-                <div className="mt-1 text-base font-bold text-[var(--ink-primary)]">
-                  {toPersianDigits(stats.total)}
-                </div>
+                <div className="text-[11px] text-[var(--ink-muted)]">تسک‌های فعال</div>
+                <div className="mt-1 text-base font-bold">{toPersianDigits(analysis.stats.total)}</div>
               </div>
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--ink-muted)]">طول مسیر بحرانی</div>
-                <div className="mt-1 text-base font-bold text-[var(--ink-primary)]">
-                  {toPersianDigits(analysis.criticalPathIds.length)} گره
-                </div>
+                <div className="text-[11px] text-[var(--ink-muted)]">مسیر بحرانی</div>
+                <div className="mt-1 text-base font-bold">{toPersianDigits(analysis.criticalPathIds.length)} گره</div>
               </div>
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--ink-muted)]">مسدود روی مسیر بحرانی</div>
-                <div
-                  className={`mt-1 text-base font-bold ${
-                    stats.criticalBlocked > 0
-                      ? "text-rose-600 dark:text-rose-400"
-                      : "text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {toPersianDigits(stats.criticalBlocked)}
-                </div>
+                <div className="text-[11px] text-[var(--ink-muted)]">مسدود بحرانی</div>
+                <div className="mt-1 text-base font-bold">{toPersianDigits(analysis.stats.criticalBlocked)}</div>
               </div>
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--ink-muted)]">پیشرفت کل</div>
-                <div className="mt-1 text-base font-bold text-[var(--ink-primary)]">
-                  {toPersianDigits(analysis.progress)}٪
-                </div>
+                <div className="text-[11px] text-[var(--ink-muted)]">پیشرفت</div>
+                <div className="mt-1 text-base font-bold">{toPersianDigits(analysis.progress)}٪</div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Health Diagnostics Strip */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {analysis.healthReasons.map((reason, idx) => {
-            const Icon =
-              analysis.healthStatus === "healthy"
-                ? CheckCircle2
-                : analysis.healthStatus === "at_risk"
-                  ? AlertTriangle
-                  : AlertOctagon;
-            return (
-              <div
-                key={idx}
-                className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-[var(--ink-primary)]"
-              >
-                <Icon
-                  className={`h-3.5 w-3.5 shrink-0 ${healthMeta.iconColor}`}
-                  strokeWidth={1.75}
-                />
-                <span>{reason}</span>
-              </div>
-            );
-          })}
-          {analysis.hasCycle && (
-            <div className="inline-flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-              <span>برخی یال‌های چرخه‌ای برای پایداری محاسبه به‌صورت خودکار نادیده گرفته شدند.</span>
-            </div>
-          )}
+      {/* Diagnostics */}
+      {analysis.healthReasons.length > 0 && (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 flex flex-wrap items-center gap-2">
+          {analysis.healthReasons.map((reason, idx) => (
+            <span
+              key={idx}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-1 text-xs"
+            >
+              <AlertTriangle className={`h-3.5 w-3.5 ${healthMeta.iconColor}`} />
+              <span>{reason}</span>
+            </span>
+          ))}
+        </section>
+      )}
+
+      {/* Event Tasks Management (Create, Edit, Tick Complete, Requests, Soft-Delete) */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+            مدیریت تسک‌های رویداد ({toPersianDigits(hydratedTasks.length)})
+          </h2>
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            برای ویرایش، زیرتسک، یا ثبت/بررسی درخواست وقفه و انصراف روی عنوان تسک کلیک کنید
+          </span>
         </div>
+
+        {canCreateTask && (
+          <form
+            onSubmit={handleCreateTask}
+            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={taskTitle}
+                onChange={(e) => setTaskTitle(e.target.value)}
+                placeholder="+ عنوان تسک جدید در این رویداد..."
+                className="h-9 flex-1 min-w-[200px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+              />
+              <select
+                value={taskRoleId}
+                onChange={(e) => setTaskRoleId(e.target.value)}
+                className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
+              >
+                {canManageCircle && <option value="">بدون نقش کاری</option>}
+                {selectableRolesForCreate.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    نقش: {r.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={taskAssigneeId}
+                onChange={(e) => setTaskAssigneeId(e.target.value)}
+                className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
+              >
+                <option value="">مسئول: بدون مسئول</option>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.fullName}
+                  </option>
+                ))}
+              </select>
+              <JalaliDatePicker value={taskDueAt} onChange={setTaskDueAt} compact />
+              <Button type="submit" size="sm" disabled={busy || !taskTitle.trim()}>
+                <Plus className="h-3.5 w-3.5" />
+                <span>افزودن تسک</span>
+              </Button>
+            </div>
+            <input
+              value={taskDesc}
+              onChange={(e) => setTaskDesc(e.target.value)}
+              placeholder="توضیح تسک (اختیاری)..."
+              className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </form>
+        )}
+
+        {hydratedTasks.length === 0 ? (
+          <p className="text-xs text-[var(--ink-muted)] py-3">
+            هنوز تسکی برای این رویداد ثبت نشده است.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <TaskTable
+              tasks={hydratedTasks}
+              v2MetaById={v2MetaById}
+              canManageTask={canManageTask}
+              canCompleteTask={canCompleteTask}
+              eligibleMembersByTaskId={eligibleMembersByTaskId}
+              onSelectTask={(id) => setFocusedTaskId(id)}
+              onToggleComplete={handleToggleComplete}
+              onInlineAssign={handleInlineAssign}
+            />
+
+            {canManageCircle && isEventActive && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[var(--ink-muted)]">حذف سریع تسک:</span>
+                {rawTasks.map((rt) => (
+                  <button
+                    key={rt.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSoftDeleteTask(rt.id)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span className="truncate max-w-[140px]">{rt.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {canManageCircle && removedTasks.length > 0 && (
+          <div className="rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 p-3 space-y-2">
+            <div className="text-xs font-semibold text-[var(--ink-muted)]">
+              تسک‌های حذف‌شده ({toPersianDigits(removedTasks.length)})
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {removedTasks.map((rt) => (
+                <div
+                  key={rt.id}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                >
+                  <span>{rt.title}</span>
+                  {isEventActive && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRestoreTask(rt.id)}
+                      className="inline-flex items-center gap-1 text-[var(--accent)] font-semibold hover:underline cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>بازیابی</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* Centerpiece: Archify Critical Path Graph */}
+      {/* Dedicated Inter-Bit Collaborations Section */}
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Handshake className="h-4 w-4 text-[var(--accent)]" />
+          <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+            همکاری‌های بین‌بیتی ({toPersianDigits(collaborations.length)})
+          </h2>
+        </div>
+
+        {collaborations.length === 0 ? (
+          <p className="text-xs text-[var(--ink-muted)]">
+            هنوز همکاری بین‌بیتی برای این رویداد ثبت نشده است.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {collaborations.map((col) => (
+              <div
+                key={col.id}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-1.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[var(--ink-primary)]">
+                    {col.requestingBitTitle} ← {col.providingBitTitle}
+                  </span>
+                  <Badge className="bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/30">
+                    {col.mode === "outsourcing" ? "برون‌سپاری" : "همکاری آموزشی"}
+                  </Badge>
+                </div>
+                <p className="text-[var(--ink-muted)]">{col.description}</p>
+                {col.representativeName && (
+                  <div className="text-[11px] text-[var(--ink-subtle)]">
+                    نمایندهٔ همکاری: {col.representativeName}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {canManageCircle && isEventActive && parentCircle?.kind === "bit" && (
+          <form
+            onSubmit={handleCreateCollaboration}
+            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3 flex flex-wrap items-center gap-2"
+          >
+            <select
+              required
+              value={collabBitId}
+              onChange={(e) => setCollabBitId(e.target.value)}
+              className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs outline-none"
+            >
+              <option value="">انتخاب بیت همکار...</option>
+              {bitCircles
+                .filter((b) => b.id !== parentCircle.id)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+            </select>
+            <select
+              value={collabMode}
+              onChange={(e) => setCollabMode(e.target.value as "outsourcing" | "mentorship")}
+              className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs outline-none"
+            >
+              <option value="outsourcing">برون‌سپاری</option>
+              <option value="mentorship">همکاری آموزشی</option>
+            </select>
+            <select
+              value={collabRepId}
+              onChange={(e) => setCollabRepId(e.target.value)}
+              className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs outline-none"
+            >
+              <option value="">نماینده (اختیاری)</option>
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.fullName}
+                </option>
+              ))}
+            </select>
+            <input
+              required
+              value={collabDesc}
+              onChange={(e) => setCollabDesc(e.target.value)}
+              placeholder="شرح همکاری بین‌بیتی..."
+              className="h-8 flex-1 min-w-[180px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
+            />
+            <Button type="submit" size="sm" disabled={busy || !collabBitId || collabDesc.trim().length < 2}>
+              ثبت همکاری
+            </Button>
+          </form>
+        )}
+      </section>
+
+      {/* Members & Working Roles */}
+      {(members.length > 0 || roles.length > 0 || canManageCircle) && (
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Users className="h-4 w-4 text-[var(--accent)]" />
+              <h2 className="text-sm font-bold">اعضای رویداد ({toPersianDigits(members.length)})</h2>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {members.map((m) => (
+                <span
+                  key={m.userId}
+                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
+                >
+                  {m.fullName}
+                </span>
+              ))}
+            </div>
+            {canManageCircle && isEventActive && nonMembers.length > 0 && (
+              <form onSubmit={handleAddMember} className="flex items-center gap-2 pt-1">
+                <select
+                  value={newMemberId}
+                  onChange={(e) => setNewMemberId(e.target.value)}
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+                >
+                  <option value="">افزودن عضو به رویداد...</option>
+                  {nonMembers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" size="sm" disabled={busy || !newMemberId}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>افزودن</span>
+                </Button>
+              </form>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <h2 className="text-sm font-bold">نقش‌های کاری و منتورها ({toPersianDigits(roles.length)})</h2>
+            <div className="space-y-1.5">
+              {roles.map((r) => {
+                const mentorName =
+                  r.mentorName ??
+                  me?.members.find((u) => u.id === r.mentorId)?.fullName ??
+                  "بدون منتور";
+                return (
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                  >
+                    <span className="font-semibold">{r.title}</span>
+                    <span className="text-[var(--ink-muted)]">منتور: {mentorName}</span>
+                  </div>
+                );
+              })}
+            </div>
+            {canManageCircle && isEventActive && (
+              <form onSubmit={handleCreateRole} className="flex flex-wrap items-center gap-2 pt-1">
+                <input
+                  value={newRoleTitle}
+                  onChange={(e) => setNewRoleTitle(e.target.value)}
+                  placeholder="عنوان نقش کاری جدید..."
+                  className="h-8 flex-1 min-w-[140px] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
+                />
+                <select
+                  value={newRoleMentorId}
+                  onChange={(e) => setNewRoleMentorId(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+                >
+                  <option value="">منتور (اختیاری)</option>
+                  {members.map((m) => (
+                    <option key={m.userId} value={m.userId}>
+                      {m.fullName}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" size="sm" disabled={busy || !newRoleTitle.trim()}>
+                  ساخت نقش
+                </Button>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Critical Path Graph */}
       <CriticalPathGraph
         analysis={analysis}
         archifyWorkflow={archifyWorkflow}
         onOpenTask={setFocusedTaskId}
-        canManageDeps={isManager}
-        availableTasks={data.availableTasks}
+        canManageDeps={canManageCircle && isEventActive}
+        availableTasks={rawTasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          bitName: parentCircle?.title ?? eventCircle.title,
+          status: (t.status === "paused"
+            ? "blocked"
+            : t.status === "unassigned"
+              ? "in_progress"
+              : t.status) as TaskStatus,
+        }))}
         onAddDependency={handleAddDependencyDirect}
         onRemoveDependency={handleRemoveDependency}
       />
 
       <TaskDetailDrawer
         taskId={focusedTaskId}
+        v2Mode
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadData}
         onSelectTask={setFocusedTaskId}
