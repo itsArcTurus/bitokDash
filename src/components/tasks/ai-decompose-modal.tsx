@@ -30,12 +30,14 @@ export function AiDecomposeModal({
   onCreated,
   initialGoal,
   initialBitId,
+  v2Mode = false,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (createdTagId?: string | null) => Promise<void> | void;
   initialGoal?: string;
   initialBitId?: string | null;
+  v2Mode?: boolean;
 }) {
   const { me } = useApp();
   const { showToast } = useToast();
@@ -65,11 +67,23 @@ export function AiDecomposeModal({
     if (!open) return;
     if (initialGoal) setGoal(initialGoal);
     setBitId((prev) => initialBitId || prev || firstBitId);
+    if (v2Mode) {
+      const evs = (me?.circles ?? [])
+        .filter(
+          (c) =>
+            (c.kind === "event" || c.kind === "workgroup") &&
+            c.status === "active" &&
+            c.permissions.canManageCircle
+        )
+        .map((c) => ({ id: c.id, name: c.title }));
+      setTags(evs);
+      return;
+    }
     fetch("/api/tags", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { tags: [] }))
       .then((d) => setTags(d.tags ?? []))
       .catch(() => {});
-  }, [open, firstBitId, initialGoal, initialBitId]);
+  }, [open, firstBitId, initialGoal, initialBitId, v2Mode, me?.circles]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +96,7 @@ export function AiDecomposeModal({
         body: JSON.stringify({
           goal: goal.trim(),
           bitId,
-          tagId: tagId || null,
+          ...(v2Mode ? { eventId: tagId || null } : { tagId: tagId || null }),
           targetDeadline,
         }),
       });
@@ -129,6 +143,72 @@ export function AiDecomposeModal({
 
     setSaving(true);
     try {
+      if (v2Mode) {
+        let targetEventId = tagId;
+        if (!targetEventId) {
+          if (newProjectName.trim().length < 2 || !bitId || !me?.user.id) {
+            showToast("لطفاً یک رویداد انتخاب کنید یا نام رویداد جدید را وارد کنید.", "error");
+            return;
+          }
+          const cRes = await fetch("/api/circles", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              parentId: bitId,
+              kind: "event",
+              title: newProjectName.trim(),
+              description: goal.trim(),
+              ownerId: me.user.id,
+            }),
+          });
+          const cd = await cRes.json().catch(() => ({}));
+          if (!cRes.ok || !cd.id) {
+            showToast(cd.error || "ساخت رویداد جدید ناموفق بود.", "error");
+            return;
+          }
+          targetEventId = cd.id;
+        }
+
+        let createdCount = 0;
+        for (const p of selected) {
+          const d = new Date();
+          d.setDate(d.getDate() + (p.relativeDaysFromNow || 5));
+          const tRes = await fetch(`/api/circles/${encodeURIComponent(targetEventId)}/tasks`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: p.title,
+              description: p.description,
+              assigneeId: p.assigneeId || null,
+              dueAt: p.deadline || d.toISOString(),
+            }),
+          });
+          const td = await tRes.json().catch(() => ({}));
+          if (tRes.ok && td.id) {
+            createdCount += 1;
+            for (const subTitle of p.subtasks) {
+              if (!subTitle.trim()) continue;
+              await fetch(`/api/tasks/${encodeURIComponent(td.id)}/subtasks`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: subTitle.trim() }),
+              }).catch(() => {});
+            }
+          }
+        }
+        if (createdCount === 0) {
+          showToast("هیچ تسکی ثبت نشد (احتمالاً مسئول انتخاب‌شده عضو دایره نیست).", "error");
+          return;
+        }
+        showToast(`${toPersianDigits(createdCount)} تسک با موفقیت در رویداد ثبت شد.`, "success");
+        setProposals([]);
+        setGoal("");
+        setNewProjectName("");
+        onClose();
+        await onCreated(targetEventId);
+        return;
+      }
+
       const selectedIds = new Set(selected.map((s) => s.tempId));
       const payload = {
         bitId,

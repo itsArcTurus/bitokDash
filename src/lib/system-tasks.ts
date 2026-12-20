@@ -729,7 +729,7 @@ export async function listTasksForUser(
   const circleIdsToQuery = filters?.eventId ? [filters.eventId] : viewableIds;
   if (circleIdsToQuery.length === 0) return [];
 
-  const [rows, usersRows] = await Promise.all([
+  const [rows, usersRows, rolesRows] = await Promise.all([
     systemDb
       .select()
       .from(eventTasks)
@@ -738,10 +738,24 @@ export async function listTasksForUser(
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
       .from(systemUsers),
+    systemDb
+      .select({ id: circleRoles.id, title: circleRoles.title })
+      .from(circleRoles)
+      .where(inArray(circleRoles.circleId, circleIdsToQuery)),
   ]);
 
   const userMap = new Map(usersRows.map((u) => [u.id, u.fullName]));
+  const roleMap = new Map(rolesRows.map((r) => [r.id, r.title]));
   const circleMap = new Map(visibleCircles.map((v) => [v.circle.id, v]));
+  const subtaskStats = new Map<string, { total: number; done: number }>();
+  for (const r of rows) {
+    if (!r.deletedAt && r.parentTaskId) {
+      const st = subtaskStats.get(r.parentTaskId) ?? { total: 0, done: 0 };
+      st.total += 1;
+      if (r.status === "completed") st.done += 1;
+      subtaskStats.set(r.parentTaskId, st);
+    }
+  }
 
   return rows
     .filter((t) => {
@@ -758,11 +772,17 @@ export async function listTasksForUser(
       }
       return true;
     })
-    .map((t) => ({
-      ...t,
-      eventTitle: circleMap.get(t.eventId)?.circle.title ?? "",
-      assigneeName: t.assigneeId ? userMap.get(t.assigneeId) ?? null : null,
-    }));
+    .map((t) => {
+      const sub = subtaskStats.get(t.id);
+      return {
+        ...t,
+        eventTitle: circleMap.get(t.eventId)?.circle.title ?? "",
+        assigneeName: t.assigneeId ? userMap.get(t.assigneeId) ?? null : null,
+        roleTitle: t.roleId ? roleMap.get(t.roleId) ?? null : null,
+        subtasksTotal: sub?.total ?? 0,
+        subtasksDone: sub?.done ?? 0,
+      };
+    });
 }
 
 export async function listRequestsForUser(

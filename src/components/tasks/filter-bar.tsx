@@ -9,9 +9,11 @@ export type TaskViewMode = "table" | "kanban" | "calendar";
 export type QuickFilterKey =
   | "all"
   | "mine"
+  | "attention"
   | "unassigned"
   | "overdue"
   | "pause_requested"
+  | "paused"
   | "blocked";
 
 export function FilterBar({
@@ -45,7 +47,7 @@ export function FilterBar({
   const primaryTabs: Array<{ key: QuickFilterKey; label: string }> = [
     { key: "all", label: "همه" },
     { key: "mine", label: "تسک‌های من" },
-    { key: "unassigned", label: "نیازمند توجه" },
+    { key: "attention", label: "نیازمند توجه" },
   ];
 
   const views: Array<{
@@ -63,6 +65,8 @@ export function FilterBar({
     (tagFilter ? 1 : 0) +
     (quickFilter === "overdue" ||
     quickFilter === "pause_requested" ||
+    quickFilter === "paused" ||
+    quickFilter === "unassigned" ||
     quickFilter === "blocked"
       ? 1
       : 0);
@@ -183,6 +187,8 @@ export function FilterBar({
             value={
               quickFilter === "overdue" ||
               quickFilter === "pause_requested" ||
+              quickFilter === "paused" ||
+              quickFilter === "unassigned" ||
               quickFilter === "blocked"
                 ? quickFilter
                 : ""
@@ -193,9 +199,10 @@ export function FilterBar({
             className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
           >
             <option value="">همه وضعیت‌ها</option>
+            <option value="unassigned">بدون مسئول</option>
             <option value="overdue">عقب‌افتاده از ددلاین</option>
-            <option value="pause_requested">درخواست وقفه / انصراف</option>
-            <option value="blocked">متوقف‌شده</option>
+            <option value="pause_requested">دارای درخواست باز (وقفه/انصراف)</option>
+            <option value="paused">متوقف‌شده</option>
           </select>
 
           {activeAdvancedCount > 0 && (

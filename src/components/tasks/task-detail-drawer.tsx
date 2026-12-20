@@ -34,6 +34,7 @@ import {
   statusNeedsReasonModal,
   type TransitionModalSubmit,
 } from "./transition-reason-modal";
+import { V2TaskDetailModal } from "./v2-task-detail-modal";
 
 interface SubtaskItem {
   id: string;
@@ -59,6 +60,48 @@ interface DependentItem {
 }
 
 export function TaskDetailDrawer({
+  taskId,
+  allTasks = [],
+  homeTask,
+  onHomeComplete,
+  v2Mode = false,
+  onClose,
+  onChanged,
+  onSelectTask,
+}: {
+  taskId: string | null;
+  allTasks?: HydratedTask[];
+  homeTask?: HydratedTask;
+  onHomeComplete?: () => void;
+  v2Mode?: boolean;
+  onClose: () => void;
+  onChanged: () => Promise<void> | void;
+  onSelectTask?: (id: string) => void;
+}) {
+  if (v2Mode) {
+    return (
+      <V2TaskDetailModal
+        taskId={taskId}
+        onClose={onClose}
+        onChanged={onChanged}
+        onSelectTask={onSelectTask}
+      />
+    );
+  }
+  return (
+    <LegacyTaskDetailDrawer
+      taskId={taskId}
+      allTasks={allTasks}
+      homeTask={homeTask}
+      onHomeComplete={onHomeComplete}
+      onClose={onClose}
+      onChanged={onChanged}
+      onSelectTask={onSelectTask}
+    />
+  );
+}
+
+function LegacyTaskDetailDrawer({
   taskId,
   allTasks = [],
   homeTask,

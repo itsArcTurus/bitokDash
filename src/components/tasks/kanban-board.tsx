@@ -69,11 +69,17 @@ export function KanbanBoard({
   onSelectTask,
   onDropTransition,
   onQuickComplete,
+  v2Columns,
+  canDragTaskOverride,
+  onDropV2Status,
 }: {
   tasks: HydratedTask[];
   onSelectTask: (id: string) => void;
   onDropTransition: (task: HydratedTask, targetStatus: TaskStatus) => void;
   onQuickComplete: (task: HydratedTask) => void;
+  v2Columns?: Array<{ id: string; title: string; dotColor: string; items: HydratedTask[] }>;
+  canDragTaskOverride?: (task: HydratedTask) => boolean;
+  onDropV2Status?: (task: HydratedTask, targetStatus: string) => void;
 }) {
   const { me } = useApp();
   const [groupBy, setGroupBy] = useState<GroupByMode>("status");
@@ -83,6 +89,7 @@ export function KanbanBoard({
   );
 
   const canDragTask = (t: HydratedTask) => {
+    if (canDragTaskOverride) return canDragTaskOverride(t);
     if (!me) return false;
     if (
       me.permissions.isSecretary ||
@@ -98,15 +105,21 @@ export function KanbanBoard({
     if (!over || groupBy !== "status") return;
 
     const task = tasks.find((t) => t.id === active.id);
+    if (!task) return;
+    if (onDropV2Status) {
+      onDropV2Status(task, String(over.id));
+      return;
+    }
     const targetStatus = over.id as TaskStatus;
-    if (!task || task.status === targetStatus) return;
+    if (task.status === targetStatus) return;
 
     onDropTransition(task, targetStatus);
   };
 
   const columns =
     groupBy === "status"
-      ? TASK_STATUSES.map((st) => ({
+      ? v2Columns ??
+        TASK_STATUSES.map((st) => ({
           id: st,
           title: TASK_STATUS_META[st].label,
           dotColor: TASK_STATUS_META[st].dotColor,

@@ -39,6 +39,28 @@ export interface AppAssociation {
   role: "secretary" | "core_member" | "member";
 }
 
+export interface AppCircle {
+  id: string;
+  parentId: string | null;
+  kind: "association" | "bit" | "event" | "workgroup";
+  title: string;
+  description: string;
+  slug: string | null;
+  termId: string | null;
+  depth: number;
+  ownerId: string;
+  ownerTitle?: string;
+  status: "active" | "completed" | "archived";
+  isDirectOwner: boolean;
+  isAncestorOwner: boolean;
+  isMember: boolean;
+  mentoredRoleIds: string[];
+  permissions: {
+    canView: boolean;
+    canManageCircle: boolean;
+  };
+}
+
 export interface AppMeContext {
   user: {
     id: string;
@@ -79,6 +101,7 @@ export interface AppMeContext {
     canCreateAnyMeeting: boolean;
   };
   bits: AppBit[];
+  circles: AppCircle[];
   members: AppMember[];
 }
 
@@ -227,6 +250,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           canCreateAnyMeeting: isCoreCircle,
         },
         bits,
+        circles: circles as AppCircle[],
         members: resolvedMembers,
       };
       setMe(data);

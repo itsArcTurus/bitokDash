@@ -8,16 +8,33 @@ import { PRIORITY_META, TASK_STATUS_META } from "@/lib/constants";
 import { toPersianDigits } from "@/lib/jalali";
 import type { HydratedTask } from "@/lib/task-queries";
 
+export interface V2TaskTableMeta {
+  status: string;
+  label: string;
+  pillClass: string;
+  hasPendingRequest?: boolean;
+  roleTitle?: string | null;
+  isLocked?: boolean;
+}
+
 export function TaskTable({
   tasks,
   onSelectTask,
   onToggleComplete,
   onInlineAssign,
+  v2MetaById,
+  canManageTask,
+  canCompleteTask,
+  eligibleMembersByTaskId,
 }: {
   tasks: HydratedTask[];
   onSelectTask: (id: string) => void;
   onToggleComplete: (task: HydratedTask) => Promise<void>;
   onInlineAssign: (taskId: string, assigneeId: string | null) => Promise<void>;
+  v2MetaById?: Record<string, V2TaskTableMeta>;
+  canManageTask?: (task: HydratedTask) => boolean;
+  canCompleteTask?: (task: HydratedTask) => boolean;
+  eligibleMembersByTaskId?: Record<string, Array<{ id: string; fullName: string }>>;
 }) {
   const { me } = useApp();
 
@@ -40,15 +57,21 @@ export function TaskTable({
             {tasks.map((t) => {
               const statusMeta = TASK_STATUS_META[t.status];
               const prioMeta = PRIORITY_META[t.priority];
+              const v2Meta = v2MetaById?.[t.id];
 
-              const canEditBit = Boolean(
-                me &&
-                  (me.permissions.isSecretary ||
-                    me.permissions.coordinatedBitIds.includes(t.bitId))
-              );
-              const canComplete = Boolean(
-                me && (canEditBit || t.assigneeId === me.user.id)
-              );
+              const canEditBit = canManageTask
+                ? canManageTask(t)
+                : Boolean(
+                    me &&
+                      (me.permissions.isSecretary ||
+                        me.permissions.coordinatedBitIds.includes(t.bitId))
+                  );
+              const canComplete = canCompleteTask
+                ? canCompleteTask(t)
+                : Boolean(me && (canEditBit || t.assigneeId === me.user.id));
+              const memberOptions =
+                eligibleMembersByTaskId?.[t.id] ??
+                (me?.members ?? []).map((m) => ({ id: m.id, fullName: m.fullName }));
 
               return (
                 <tr
@@ -118,7 +141,18 @@ export function TaskTable({
                             {t.blockedByTaskTitle ?? "مانع بیرونی"}
                           </span>
                         )}
-                        {t.status === "pause_requested" && (
+                        {v2Meta?.roleTitle && (
+                          <span className="inline-flex items-center rounded-md bg-[var(--accent-soft)]/60 px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                            نقش: {v2Meta.roleTitle}
+                          </span>
+                        )}
+                        {v2Meta?.hasPendingRequest && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300">
+                            <PauseCircle className="h-3 w-3" strokeWidth={1.75} />
+                            دارای درخواست باز
+                          </span>
+                        )}
+                        {!v2Meta && t.status === "pause_requested" && (
                           <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300">
                             <PauseCircle className="h-3 w-3" strokeWidth={1.75} />
                             در انتظار بررسی
@@ -149,7 +183,7 @@ export function TaskTable({
                         className="h-7 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none focus:border-[var(--accent)] cursor-pointer"
                       >
                         <option value="">بدون مسئول</option>
-                        {me?.members.map((m) => (
+                        {memberOptions.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.fullName}
                           </option>
@@ -163,8 +197,8 @@ export function TaskTable({
                   </td>
 
                   <td className="px-3 py-3 whitespace-nowrap">
-                    <Badge className={statusMeta.pillClass}>
-                      {statusMeta.shortLabel}
+                    <Badge className={v2Meta ? v2Meta.pillClass : statusMeta.pillClass}>
+                      {v2Meta ? v2Meta.label : statusMeta.shortLabel}
                     </Badge>
                   </td>
 
