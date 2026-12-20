@@ -89,7 +89,7 @@ export function BottomDock({
     { href: "/tasks", label: "فهرست تسک‌ها", icon: CheckSquare },
     { href: "/events", label: "فهرست رویدادها", icon: FolderKanban },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
-    { href: "/tags", label: "زیربخش‌ها و منتورها", icon: Tag },
+    { href: "/tags", label: "نقش‌ها و منتورها", icon: Tag },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },
     { href: "/members", label: "اعضای انجمن", icon: Users },
     ...(isCoreCircle

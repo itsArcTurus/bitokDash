@@ -1,643 +1,756 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
-  Calendar,
-  GitBranch,
-  ListChecks,
+  ArrowUpLeft,
+  Award,
+  CheckCircle2,
+  FolderKanban,
+  PauseCircle,
   Plus,
-  Tag,
-  Trash2,
+  Search,
+  UserCheck,
   Users,
+  X,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import {
-  formatJalali,
-  formatRelativeJalali,
-  toPersianDigits,
-} from "@/lib/jalali";
+import { toPersianDigits } from "@/lib/jalali";
 
-interface TagItem {
+interface RoleMemberItem {
+  userId: string;
+  fullName: string;
+  activeCount: number;
+  completedCount: number;
+  overdueCount: number;
+  pausedCount: number;
+}
+
+interface RoleItem {
   id: string;
-  name: string;
-  bitId: string | null;
-  bitName: string | null;
+  circleId: string;
+  circleTitle: string;
+  circleKind: "association" | "bit" | "event" | "workgroup";
+  circleStatus: "active" | "completed" | "archived";
+  parentBitTitle: string | null;
+  title: string;
   description: string;
-  color: string;
-  targetDate?: string | null;
-  mentors?: Array<{ id: string; fullName: string; avatarColor: string }>;
-  teamMembers?: Array<{ id: string; fullName: string; avatarColor: string }>;
-  participatingBits?: Array<{ id: string; name: string; color: string }>;
-  stats: { total: number; completed: number; progress: number };
+  mentorId: string | null;
+  mentorName: string | null;
+  members: RoleMemberItem[];
+  stats: {
+    total: number;
+    inProgress: number;
+    completed: number;
+    unassigned: number;
+    paused: number;
+    overdue: number;
+    pendingRequests: number;
+  };
+  canManageCircle: boolean;
+  canManageRole: boolean;
+  isMyMentoredRole: boolean;
+  isMyMemberRole: boolean;
 }
 
-interface EventHealthItem {
-  tagId: string;
-  targetDate: string | null;
-  healthScore: number;
-  healthStatus: "healthy" | "at_risk" | "critical";
-  healthLabel: "سالم" | "نیازمند توجه" | "بحرانی";
-  criticalPathLength: number;
+interface WorkloadRow {
+  userId: string;
+  fullName: string;
+  roleTitles: string[];
+  activeCount: number;
+  overdueCount: number;
+  pausedCount: number;
+  completedCount: number;
 }
 
-const HEALTH_BADGE_CLASSES: Record<
-  EventHealthItem["healthStatus"],
-  string
-> = {
-  healthy:
-    "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70",
-  at_risk:
-    "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/70",
-  critical:
-    "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70",
-};
+interface ManageableCircleOption {
+  id: string;
+  title: string;
+  kind: string;
+  members: Array<{ userId: string; fullName: string }>;
+}
 
-export default function TagsPage() {
-  const { me, selectedTermId } = useApp();
+export default function RolesAndMentorsPage() {
+  const { me } = useApp();
   const { showToast } = useToast();
-  const [tags, setTags] = useState<TagItem[]>([]);
-  const [healthByTagId, setHealthByTagId] = useState<
-    Record<string, EventHealthItem>
-  >({});
+
+  const [roles, setRoles] = useState<RoleItem[]>([]);
+  const [teamWorkload, setTeamWorkload] = useState<WorkloadRow[]>([]);
+  const [manageableCircles, setManageableCircles] = useState<ManageableCircleOption[]>([]);
   const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const [name, setName] = useState("");
-  const [bitId, setBitId] = useState<string>("");
-  const [description, setDescription] = useState("");
-  const [color, setColor] = useState("#0D9488");
-  const [targetDate, setTargetDate] = useState<string | null>(null);
-  const [selectedMentorIds, setSelectedMentorIds] = useState<string[]>([]);
-  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-  const [editingMentorsTag, setEditingMentorsTag] = useState<TagItem | null>(null);
-  const [editingMentorIds, setEditingMentorIds] = useState<string[]>([]);
-  const [editingMemberIds, setEditingMemberIds] = useState<string[]>([]);
-  const [savingMentors, setSavingMentors] = useState(false);
+  const [search, setSearch] = useState("");
+  const [circleFilter, setCircleFilter] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newCircleId, setNewCircleId] = useState("");
+  const [newTitle, setNewTitle] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [newMentorId, setNewMentorId] = useState("");
 
-  const loadTags = useCallback(async () => {
-    if (!selectedTermId) return;
-    const encoded = encodeURIComponent(selectedTermId);
+  const [addMemberByRole, setAddMemberByRole] = useState<Record<string, string>>({});
+
+  const loadAll = useCallback(async () => {
     try {
-      const [tagsRes, dashRes] = await Promise.all([
-        fetch(`/api/tags?termId=${encoded}`, { cache: "no-store" }),
-        fetch(`/api/dashboard?termId=${encoded}`, { cache: "no-store" }),
-      ]);
-      if (tagsRes.ok) {
-        const d = await tagsRes.json();
-        setTags(d.tags ?? []);
-      }
-      if (dashRes.ok) {
-        const dd = await dashRes.json();
-        const map: Record<string, EventHealthItem> = {};
-        for (const ev of (dd.events ?? []) as EventHealthItem[]) {
-          map[ev.tagId] = ev;
-        }
-        setHealthByTagId(map);
+      const res = await fetch("/api/roles", { cache: "no-store" });
+      if (res.ok) {
+        const d = await res.json();
+        setRoles(d.roles ?? []);
+        setTeamWorkload(d.teamWorkload ?? []);
+        setManageableCircles(d.manageableCircles ?? []);
       }
     } finally {
       setLoading(false);
     }
-  }, [selectedTermId]);
+  }, []);
 
   useEffect(() => {
-    loadTags();
-  }, [loadTags]);
+    void loadAll();
+    const onRefresh = () => void loadAll();
+    window.addEventListener("bitok:data-changed", onRefresh);
+    return () => window.removeEventListener("bitok:data-changed", onRefresh);
+  }, [loadAll]);
 
   useEffect(() => {
-    const onDataChanged = () => loadTags();
-    window.addEventListener("bitok:data-changed", onDataChanged);
-    return () => window.removeEventListener("bitok:data-changed", onDataChanged);
-  }, [loadTags]);
-
-  const canCreate =
-    Boolean(me?.permissions.isSecretary) ||
-    (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
-
-  const openCreateModal = () => {
-    if (!me?.permissions.isSecretary && !bitId) {
-      setBitId(me?.permissions.coordinatedBitIds[0] ?? "");
+    if (createOpen && !newCircleId && manageableCircles.length > 0) {
+      setNewCircleId(manageableCircles[0].id);
     }
-    setOpen(true);
-  };
+  }, [createOpen, newCircleId, manageableCircles]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await fetch("/api/tags", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: name.trim(),
-        bitId: bitId || null,
-        description: description.trim(),
-        color,
-        targetDate,
-        mentorIds: selectedMentorIds,
-        memberIds: selectedMemberIds,
-      }),
+  const circleOptionsMap = useMemo(
+    () => new Map(manageableCircles.map((c) => [c.id, c])),
+    [manageableCircles]
+  );
+
+  const myRoles = useMemo(
+    () => roles.filter((r) => r.isMyMentoredRole || r.isMyMemberRole),
+    [roles]
+  );
+
+  const filteredRoles = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return roles.filter((r) => {
+      if (circleFilter && r.circleId !== circleFilter) return false;
+      if (
+        q &&
+        !r.title.toLowerCase().includes(q) &&
+        !r.circleTitle.toLowerCase().includes(q) &&
+        !(r.mentorName ?? "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
     });
-    const d = await res.json();
-    if (!res.ok) {
-      showToast(d.error || "خطا در ساخت تگ.", "error");
-      return;
-    }
-    showToast("تگ رویداد ساخته شد.", "success");
-    setName("");
-    setDescription("");
-    setTargetDate(null);
-    setSelectedMentorIds([]);
-    setSelectedMemberIds([]);
-    setOpen(false);
-    loadTags();
-  };
+  }, [roles, circleFilter, search]);
 
-  const handleSaveMentors = async () => {
-    if (!editingMentorsTag) return;
-    setSavingMentors(true);
+  const rolesGroupedByCircle = useMemo(() => {
+    const map = new Map<
+      string,
+      { circleId: string; circleTitle: string; parentBitTitle: string | null; circleStatus: string; items: RoleItem[] }
+    >();
+    for (const r of filteredRoles) {
+      const entry = map.get(r.circleId) ?? {
+        circleId: r.circleId,
+        circleTitle: r.circleTitle,
+        parentBitTitle: r.parentBitTitle,
+        circleStatus: r.circleStatus,
+        items: [],
+      };
+      entry.items.push(r);
+      map.set(r.circleId, entry);
+    }
+    return Array.from(map.values());
+  }, [filteredRoles]);
+
+  const handleCreateRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCircleId || !newTitle.trim()) return;
+    setBusy(true);
     try {
-      const canEditMentors = Boolean(
-        me?.permissions.isSecretary ||
-          (editingMentorsTag.bitId &&
-            me?.permissions.coordinatedBitIds.includes(editingMentorsTag.bitId))
-      );
-      const payload = canEditMentors
-        ? { mentorIds: editingMentorIds, memberIds: editingMemberIds }
-        : { memberIds: editingMemberIds };
-      const res = await fetch(`/api/tags/${editingMentorsTag.id}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/circles/${encodeURIComponent(newCircleId)}/roles`, {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          title: newTitle.trim(),
+          description: newDesc.trim(),
+          mentorId: newMentorId || null,
+        }),
       });
-      const d = await res.json();
+      const d = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(d.error || "خطا در ذخیره تیم و منتورهای زیربخش.", "error");
+        showToast(d.error || "ساخت نقش کاری ناموفق بود.", "error");
         return;
       }
-      showToast("منتورها و اعضای تیم زیربخش به‌روزرسانی شد.", "success");
-      setEditingMentorsTag(null);
-      loadTags();
+      showToast("نقش کاری جدید ساخته شد.", "success");
+      setNewTitle("");
+      setNewDesc("");
+      setNewMentorId("");
+      setCreateOpen(false);
+      await loadAll();
     } finally {
-      setSavingMentors(false);
+      setBusy(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/tags/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast("تگ حذف شد.", "info");
-      loadTags();
+  const handleChangeMentor = async (roleId: string, mentorId: string | null) => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/roles/${encodeURIComponent(roleId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mentorId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "تغییر منتور ممکن نشد.", "error");
+        return;
+      }
+      showToast("منتور نقش به‌روزرسانی شد.", "success");
+      await loadAll();
+    } finally {
+      setBusy(false);
     }
   };
+
+  const handleAddMember = async (roleId: string) => {
+    const userId = addMemberByRole[roleId];
+    if (!userId) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/roles/${encodeURIComponent(roleId)}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "افزودن عضو به نقش ناموفق بود.", "error");
+        return;
+      }
+      setAddMemberByRole((prev) => ({ ...prev, [roleId]: "" }));
+      showToast("عضو به نقش اضافه شد.", "success");
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async (roleId: string, userId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `/api/roles/${encodeURIComponent(roleId)}/members/${encodeURIComponent(userId)}`,
+        { method: "DELETE" }
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "حذف عضو از نقش ممکن نشد.", "error");
+        return;
+      }
+      showToast("عضو از نقش خارج شد.", "info");
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectedCircleMembers = newCircleId
+    ? circleOptionsMap.get(newCircleId)?.members ?? []
+    : [];
 
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">
-            رویدادها و تگ‌های موضوعی
+            نقش‌ها و منتورها
           </h1>
+          <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+            مدیریت نقش‌های کاری، منتورها، اعضای هر نقش و پایش بار کاری تیم تحت هدایت
+          </p>
         </div>
-        {canCreate && (
-          <Button onClick={openCreateModal}>
-            <Plus className="h-4 w-4" strokeWidth={1.75} />
-            <span>ساخت تگ رویداد</span>
+
+        {manageableCircles.length > 0 && (
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus className="h-3.5 w-3.5" />
+            <span>+ نقش کاری جدید</span>
           </Button>
         )}
       </div>
 
       {loading ? (
-        <Skeleton className="h-64 rounded-2xl" />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {tags.map((tg) => {
-            const health = healthByTagId[tg.id];
-            const effectiveTargetDate = tg.targetDate ?? health?.targetDate ?? null;
-            return (
-              <div
-                key={tg.id}
-                className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 flex flex-col justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Tag
-                        className="h-4 w-4 shrink-0"
-                        style={{ color: tg.color }}
-                        strokeWidth={1.75}
-                      />
-                      <Link
-                        href={`/events/${tg.id}`}
-                        className="text-sm font-bold text-[var(--ink-primary)] hover:text-[var(--accent)] truncate"
-                      >
-                        {tg.name}
-                      </Link>
-                    </div>
-                    {(me?.permissions.isSecretary ||
-                      (tg.bitId &&
-                        me?.permissions.coordinatedBitIds.includes(tg.bitId))) && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(tg.id)}
-                        className="text-[var(--ink-subtle)] hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    {health && (
-                      <Badge
-                        className={`${HEALTH_BADGE_CLASSES[health.healthStatus]} tabular-nums`}
-                      >
-                        <Activity className="h-3 w-3" strokeWidth={2} />
-                        <span>
-                          سلامت: {toPersianDigits(health.healthScore)}٪ ·{" "}
-                          {health.healthLabel}
-                        </span>
-                      </Badge>
-                    )}
-                    <Badge className="bg-[var(--bg-recessed)] border-[var(--border-hairline)] text-[var(--ink-muted)]">
-                      {tg.bitName ? `اختصاصی ${tg.bitName}` : "مشترک کل انجمن"}
-                    </Badge>
-                    {tg.participatingBits?.map((pb) => (
-                      <span
-                        key={pb.id}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] px-2 py-0.5 text-[10px]"
-                      >
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: pb.color }}
-                        />
-                        {pb.name}
-                      </span>
-                    ))}
-                  </div>
-
-                  {effectiveTargetDate && (
-                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] tabular-nums">
-                      <Calendar className="h-3.5 w-3.5 text-[var(--ink-subtle)]" strokeWidth={1.75} />
-                      <span>
-                        تاریخ هدف: {formatJalali(effectiveTargetDate, "short")} ·{" "}
-                        {formatRelativeJalali(effectiveTargetDate).label}
-                      </span>
-                    </div>
-                  )}
-
-                  {tg.description && (
-                    <p className="mt-2.5 text-xs text-[var(--ink-muted)] leading-5">
-                      {tg.description}
-                    </p>
-                  )}
-
-                  <div className="mt-3 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-muted)]">
-                        <Users className="h-3 w-3" strokeWidth={1.75} />
-                        منتورها:
-                      </span>
-                      {tg.mentors && tg.mentors.length > 0 ? (
-                        tg.mentors.map((mentor) => (
-                          <span
-                            key={mentor.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-primary)]"
-                          >
-                            <span
-                              className="h-2 w-2 rounded-full"
-                              style={{ backgroundColor: mentor.avatarColor }}
-                            />
-                            {mentor.fullName}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-[11px] text-[var(--ink-subtle)]">
-                          تعیین نشده
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] text-[var(--ink-muted)]">
-                        تیم اجرایی:
-                      </span>
-                      {tg.teamMembers && tg.teamMembers.length > 0 ? (
-                        tg.teamMembers.map((tm) => (
-                          <span
-                            key={tm.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--ink-primary)]"
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: tm.avatarColor }}
-                            />
-                            {tm.fullName}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-[11px] text-[var(--ink-subtle)]">
-                          بدون عضو ثابت
-                        </span>
-                      )}
-                      {(me?.permissions.isSecretary ||
-                        (tg.bitId &&
-                          me?.permissions.coordinatedBitIds.includes(tg.bitId))) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingMentorsTag(tg);
-                            setEditingMentorIds(tg.mentors?.map((m) => m.id) ?? []);
-                            setEditingMemberIds(tg.teamMembers?.map((m) => m.id) ?? []);
-                          }}
-                          className="text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer mr-1"
-                        >
-                          مدیریت تیم و منتور
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <div className="flex items-center justify-between text-xs mb-1.5 tabular-nums">
-                      <span className="text-[var(--ink-muted)]">
-                        {toPersianDigits(tg.stats.completed)} از{" "}
-                        {toPersianDigits(tg.stats.total)} تسک
-                      </span>
-                      <span className="font-bold">
-                        {toPersianDigits(tg.stats.progress)}٪
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${tg.stats.progress}%`,
-                          backgroundColor: tg.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
-                    <Link
-                      href={`/events/${tg.id}`}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white text-xs font-semibold transition-colors px-2.5"
-                    >
-                      <GitBranch className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      <span>مسیر بحرانی و سلامت</span>
-                    </Link>
-                    <Link
-                      href={`/tasks?tagId=${tg.id}`}
-                      className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] text-xs font-medium transition-colors px-2.5"
-                    >
-                      <ListChecks className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      <span>تسک‌ها</span>
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <Modal open={open} onClose={() => setOpen(false)} title="ساخت تگ رویداد جدید">
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium mb-1">نام رویداد یا تگ</label>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="مثلاً: رویداد معارفه پاییز"
-              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">محدوده تگ</label>
-            <select
-              value={bitId}
-              onChange={(e) => setBitId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
-            >
-              {me?.permissions.isSecretary && (
-                <option value="">مشترک در سطح کل انجمن (همه بیت‌ها)</option>
-              )}
-              {me?.bits
-                .filter(
-                  (b) =>
-                    me.permissions.isSecretary ||
-                    me.permissions.coordinatedBitIds.includes(b.id)
-                )
-                .map((b) => (
-                  <option key={b.id} value={b.id}>
-                    اختصاصی بیت {b.name}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">تاریخ هدف رویداد (اختیاری)</label>
-            <JalaliDatePicker
-              value={targetDate}
-              onChange={setTargetDate}
-              placeholder="انتخاب تاریخ هدف رویداد"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">توضیح</label>
-            <input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">رنگ</label>
-            <div className="flex gap-2">
-              {["#0D9488", "#254EDB", "#DB2777", "#7C3AED", "#D97706"].map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={`h-7 w-7 rounded-full cursor-pointer border-2 ${
-                    color === c ? "border-[var(--ink-primary)]" : "border-transparent"
-                  }`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">منتورهای زیربخش (اختیاری)</label>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-              {(me?.members ?? []).map((member) => {
-                const active = selectedMentorIds.includes(member.id);
-                return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedMentorIds((prev) =>
-                        active
-                          ? prev.filter((id) => id !== member.id)
-                          : [...prev, member.id]
-                      )
-                    }
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] cursor-pointer transition-colors ${
-                      active
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {member.fullName}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">اعضای تیم اجرایی زیربخش (اختیاری)</label>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-              {(me?.members ?? []).map((member) => {
-                const active = selectedMemberIds.includes(member.id);
-                return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedMemberIds((prev) =>
-                        active
-                          ? prev.filter((id) => id !== member.id)
-                          : [...prev, member.id]
-                      )
-                    }
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] cursor-pointer transition-colors ${
-                      active
-                        ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
-                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    }`}
-                  >
-                    {member.fullName}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-              انصراف
-            </Button>
-            <Button type="submit">ایجاد تگ</Button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={Boolean(editingMentorsTag)}
-        onClose={() => setEditingMentorsTag(null)}
-        title={`تیم و منتورهای «${editingMentorsTag?.name ?? ""}»`}
-      >
         <div className="space-y-4">
-          {(me?.permissions.isSecretary ||
-            (editingMentorsTag?.bitId &&
-              me?.permissions.coordinatedBitIds.includes(editingMentorsTag.bitId))) && (
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-[var(--ink-primary)]">
-                منتورها
-              </label>
-              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-                {(me?.members ?? []).map((member) => {
-                  const active = editingMentorIds.includes(member.id);
+          <Skeleton className="h-32 rounded-2xl" />
+          <Skeleton className="h-48 rounded-2xl" />
+        </div>
+      ) : (
+        <>
+          {/* Section 1: My Mentored Roles / My Member Roles */}
+          {myRoles.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Award className="h-4 w-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+                  نقش‌های تحت منتورینگ و عضویت من ({toPersianDigits(myRoles.length)})
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {myRoles.map((r) => {
+                  const progress =
+                    r.stats.total === 0
+                      ? 0
+                      : Math.round((r.stats.completed / r.stats.total) * 100);
                   return (
-                    <button
-                      key={member.id}
-                      type="button"
-                      onClick={() =>
-                        setEditingMentorIds((prev) =>
-                          active
-                            ? prev.filter((id) => id !== member.id)
-                            : [...prev, member.id]
-                        )
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
-                        active
-                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-                          : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                      }`}
+                    <div
+                      key={`my-${r.id}`}
+                      className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3"
                     >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: member.avatarColor }}
-                      />
-                      {member.fullName}
-                    </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-bold text-[var(--ink-primary)]">
+                              {r.title}
+                            </span>
+                            {r.isMyMentoredRole && (
+                              <Badge className="bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/30">
+                                منتور شما هستید
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                            {r.circleTitle}
+                            {r.parentBitTitle ? ` · ${r.parentBitTitle}` : ""}
+                          </div>
+                        </div>
+                        <Link
+                          href={`/events/${r.circleId}`}
+                          className="text-[var(--ink-muted)] hover:text-[var(--accent)]"
+                          title="مشاهده رویداد"
+                        >
+                          <ArrowUpLeft className="h-4 w-4" />
+                        </Link>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+                        <span className="rounded-md bg-[var(--bg-recessed)] px-2 py-0.5">
+                          {toPersianDigits(r.members.length)} عضو
+                        </span>
+                        <span className="rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 px-2 py-0.5">
+                          {toPersianDigits(r.stats.inProgress)} در جریان
+                        </span>
+                        {r.stats.overdue > 0 && (
+                          <span className="rounded-md bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 px-2 py-0.5">
+                            {toPersianDigits(r.stats.overdue)} عقب‌افتاده
+                          </span>
+                        )}
+                        {r.stats.pendingRequests > 0 && (
+                          <span className="rounded-md bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 px-2 py-0.5">
+                            {toPersianDigits(r.stats.pendingRequests)} درخواست باز
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-[var(--ink-muted)] tabular-nums">
+                          <span>پیشرفت تسک‌های نقش</span>
+                          <span>
+                            {toPersianDigits(r.stats.completed)} / {toPersianDigits(r.stats.total)} ({toPersianDigits(progress)}٪)
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)]"
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-[var(--ink-primary)]">
-              اعضای تیم اجرایی
-            </label>
-            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-              {(me?.members ?? []).map((member) => {
-                const active = editingMemberIds.includes(member.id);
+          {/* Section 2: Scoped Team Workload for Owners & Mentors */}
+          {teamWorkload.length > 0 && (
+            <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-[var(--accent)]" />
+                  <h2 className="text-sm font-bold text-[var(--ink-primary)]">
+                    بار کاری تیم تحت هدایت شما ({toPersianDigits(teamWorkload.length)} نفر)
+                  </h2>
+                </div>
+                <span className="text-[11px] text-[var(--ink-muted)]">
+                  فقط اعضای محدودهٔ تحت مدیریت یا منتورینگ شما نمایش داده می‌شوند
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
+                  <thead className="border-b border-[var(--border-hairline)] text-[var(--ink-muted)]">
+                    <tr>
+                      <th className="py-2 px-2 font-semibold">عضو</th>
+                      <th className="py-2 px-2 font-semibold">نقش‌های کاری</th>
+                      <th className="py-2 px-2 font-semibold">در جریان</th>
+                      <th className="py-2 px-2 font-semibold">عقب‌افتاده</th>
+                      <th className="py-2 px-2 font-semibold">متوقف</th>
+                      <th className="py-2 px-2 font-semibold">تکمیل‌شده</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-hairline)] tabular-nums">
+                    {teamWorkload.map((w) => (
+                      <tr key={w.userId} className="hover:bg-[var(--bg-hover)]/50">
+                        <td className="py-2.5 px-2 font-semibold text-[var(--ink-primary)]">
+                          {w.fullName}
+                        </td>
+                        <td className="py-2.5 px-2 text-[var(--ink-muted)]">
+                          {w.roleTitles.length > 0 ? w.roleTitles.join("، ") : "—"}
+                        </td>
+                        <td className="py-2.5 px-2">
+                          <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300">
+                            {toPersianDigits(w.activeCount)}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 px-2">
+                          {w.overdueCount > 0 ? (
+                            <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300">
+                              {toPersianDigits(w.overdueCount)}
+                            </Badge>
+                          ) : (
+                            <span className="text-[var(--ink-subtle)]">۰</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2">
+                          {w.pausedCount > 0 ? (
+                            <Badge className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300">
+                              <PauseCircle className="h-3 w-3" />
+                              {toPersianDigits(w.pausedCount)}
+                            </Badge>
+                          ) : (
+                            <span className="text-[var(--ink-subtle)]">۰</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 text-emerald-700 dark:text-emerald-400 font-medium">
+                          <span className="inline-flex items-center gap-1">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {toPersianDigits(w.completedCount)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* Filter Bar for Roles */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute right-3 top-2.5 h-3.5 w-3.5 text-[var(--ink-muted)]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="جستجوی نقش، منتور یا رویداد..."
+                className="h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pr-8 pl-3 text-xs outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+
+            {roles.length > 0 && (
+              <select
+                value={circleFilter}
+                onChange={(e) => setCircleFilter(e.target.value)}
+                className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs outline-none"
+              >
+                <option value="">همه دایره‌ها</option>
+                {Array.from(
+                  new Map(roles.map((r) => [r.circleId, r.circleTitle])).entries()
+                ).map(([cid, ctitle]) => (
+                  <option key={cid} value={cid}>
+                    {ctitle}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {/* Section 3: Roles Grouped by Circle */}
+          {rolesGroupedByCircle.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="نقش کاری در دسترس شما ثبت نشده است"
+              description={
+                manageableCircles.length > 0
+                  ? "از دکمهٔ «+ نقش کاری جدید» برای تعریف تیم‌ها و منتورهای رویدادها استفاده کنید."
+                  : "در حال حاضر عضو یا منتور نقشی نیستید."
+              }
+            />
+          ) : (
+            <div className="space-y-4">
+              {rolesGroupedByCircle.map((grp) => {
+                const circleInfo = circleOptionsMap.get(grp.circleId);
                 return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() =>
-                      setEditingMemberIds((prev) =>
-                        active
-                          ? prev.filter((id) => id !== member.id)
-                          : [...prev, member.id]
-                      )
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs cursor-pointer transition-colors ${
-                      active
-                        ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
-                        : "border-[var(--border-hairline)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                    }`}
+                  <section
+                    key={grp.circleId}
+                    className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4"
                   >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: member.avatarColor }}
-                    />
-                    {member.fullName}
-                  </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                      <div className="flex items-center gap-2">
+                        <FolderKanban className="h-4 w-4 text-[var(--accent)]" />
+                        <Link
+                          href={`/events/${grp.circleId}`}
+                          className="text-sm font-bold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                        >
+                          {grp.circleTitle}
+                        </Link>
+                        {grp.parentBitTitle && (
+                          <Badge className="bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]">
+                            {grp.parentBitTitle}
+                          </Badge>
+                        )}
+                      </div>
+                      <Link
+                        href={`/events/${grp.circleId}`}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
+                      >
+                        <span>ورود به صفحه رویداد</span>
+                        <ArrowUpLeft className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      {grp.items.map((r) => {
+                        const availableMembers = (circleInfo?.members ?? []).filter(
+                          (m) => !r.members.some((rm) => rm.userId === m.userId)
+                        );
+                        return (
+                          <div
+                            key={r.id}
+                            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 space-y-3 text-xs"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-[var(--ink-primary)] text-sm">
+                                  {r.title}
+                                </div>
+                                {r.description && (
+                                  <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                                    {r.description}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 tabular-nums text-[11px]">
+                                <Badge className="bg-[var(--bg-surface)] text-[var(--ink-muted)] border-[var(--border-hairline)]">
+                                  {toPersianDigits(r.stats.completed)}/{toPersianDigits(r.stats.total)} تسک
+                                </Badge>
+                              </div>
+                            </div>
+
+                            {/* Mentor Selector / Display */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2">
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
+                                <UserCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                <span>منتور نقش:</span>
+                              </span>
+                              {r.canManageCircle && r.circleStatus === "active" && circleInfo ? (
+                                <select
+                                  value={r.mentorId ?? ""}
+                                  disabled={busy}
+                                  onChange={(e) =>
+                                    void handleChangeMentor(r.id, e.target.value || null)
+                                  }
+                                  className="h-7 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+                                >
+                                  <option value="">بدون منتور</option>
+                                  {circleInfo.members.map((m) => (
+                                    <option key={m.userId} value={m.userId}>
+                                      {m.fullName}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="font-semibold text-[var(--ink-primary)]">
+                                  {r.mentorName ?? "تعیین‌نشده"}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Role Members */}
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-medium text-[var(--ink-muted)]">
+                                اعضای نقش ({toPersianDigits(r.members.length)}):
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {r.members.length === 0 ? (
+                                  <span className="text-[11px] text-[var(--ink-subtle)]">
+                                    هنوز عضوی در این نقش ثبت نشده است.
+                                  </span>
+                                ) : (
+                                  r.members.map((rm) => (
+                                    <span
+                                      key={rm.userId}
+                                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px]"
+                                    >
+                                      <span>{rm.fullName}</span>
+                                      {r.canManageRole && (
+                                        <span className="text-[10px] text-[var(--ink-subtle)] tabular-nums">
+                                          ({toPersianDigits(rm.activeCount)} فعال)
+                                        </span>
+                                      )}
+                                      {r.canManageRole && r.circleStatus === "active" && (
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => void handleRemoveMember(r.id, rm.userId)}
+                                          className="text-[var(--ink-subtle)] hover:text-rose-600 cursor-pointer"
+                                          title="حذف از نقش"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </button>
+                                      )}
+                                    </span>
+                                  ))
+                                )}
+                              </div>
+
+                              {r.canManageRole &&
+                                r.circleStatus === "active" &&
+                                availableMembers.length > 0 && (
+                                  <div className="flex items-center gap-2 pt-1">
+                                    <select
+                                      value={addMemberByRole[r.id] ?? ""}
+                                      onChange={(e) =>
+                                        setAddMemberByRole((prev) => ({
+                                          ...prev,
+                                          [r.id]: e.target.value,
+                                        }))
+                                      }
+                                      className="h-7 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-xs outline-none"
+                                    >
+                                      <option value="">افزودن عضو به این نقش...</option>
+                                      {availableMembers.map((m) => (
+                                        <option key={m.userId} value={m.userId}>
+                                          {m.fullName}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={busy || !addMemberByRole[r.id]}
+                                      onClick={() => void handleAddMember(r.id)}
+                                      className="h-7 text-[11px]"
+                                    >
+                                      افزودن
+                                    </Button>
+                                  </div>
+                                )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
                 );
               })}
             </div>
+          )}
+        </>
+      )}
+
+      {/* Create Role Modal */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="ساخت نقش کاری جدید"
+      >
+        <form onSubmit={handleCreateRole} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
+              دایره (رویداد، کارگروه یا بیت)
+            </label>
+            <select
+              required
+              value={newCircleId}
+              onChange={(e) => {
+                setNewCircleId(e.target.value);
+                setNewMentorId("");
+              }}
+              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
+            >
+              {manageableCircles.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
+              عنوان نقش کاری
+            </label>
+            <input
+              required
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="مثلاً: طراحی سوالات، زیرساخت فنی..."
+              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
+              توضیح (اختیاری)
+            </label>
+            <textarea
+              rows={2}
+              value={newDesc}
+              onChange={(e) => setNewDesc(e.target.value)}
+              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
+              منتور مسئول نقش (از اعضای دایره)
+            </label>
+            <select
+              value={newMentorId}
+              onChange={(e) => setNewMentorId(e.target.value)}
+              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
+            >
+              <option value="">بدون منتور</option>
+              {(selectedCircleMembers.length > 0
+                ? selectedCircleMembers
+                : (me?.members ?? []).map((m) => ({ userId: m.id, fullName: m.fullName }))
+              ).map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.fullName}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setEditingMentorsTag(null)}
-            >
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
               انصراف
             </Button>
-            <Button
-              type="button"
-              disabled={savingMentors}
-              onClick={handleSaveMentors}
-            >
-              ذخیره تغییرات
+            <Button type="submit" loading={busy} disabled={!newTitle.trim() || !newCircleId}>
+              ساخت نقش
             </Button>
           </div>
-        </div>
+        </form>
       </Modal>
     </div>
   );
