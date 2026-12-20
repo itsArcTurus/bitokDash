@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Layers, Lock, Plus, Users } from "lucide-react";
+import { ArrowLeft, Layers, Lock, Plus, UserCheck, Users } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -16,6 +16,7 @@ interface BitWithStats {
   slug: string;
   description: string;
   color: string;
+  ownerId?: string;
   ownerName?: string;
   canAccessDetail?: boolean;
   canManage?: boolean;
@@ -46,7 +47,14 @@ export default function BitsPage() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState("#254EDB");
+  const [newOwnerId, setNewOwnerId] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const [ownerModalBit, setOwnerModalBit] = useState<BitWithStats | null>(null);
+  const [nextOwnerId, setNextOwnerId] = useState("");
+  const [savingOwner, setSavingOwner] = useState(false);
+
+  const isSecretary = Boolean(me?.permissions.isSecretary);
 
   const loadBits = useCallback(async () => {
     if (!selectedTermId) return;
@@ -76,7 +84,12 @@ export default function BitsPage() {
       const res = await fetch("/api/bits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), description: description.trim(), color }),
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+          color,
+          ownerId: newOwnerId || me?.user.id,
+        }),
       });
       const d = await res.json();
       if (!res.ok) {
@@ -86,11 +99,44 @@ export default function BitsPage() {
       showToast("بیت جدید ساخته شد.", "success");
       setName("");
       setDescription("");
+      setNewOwnerId("");
       setCreateOpen(false);
       await refreshMe();
       await loadBits();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleChangeBitHead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownerModalBit || !nextOwnerId) return;
+    if (nextOwnerId === ownerModalBit.ownerId) {
+      showToast("لطفاً فرد دیگری را به‌عنوان هد بیت جدید انتخاب کنید.", "error");
+      return;
+    }
+    setSavingOwner(true);
+    try {
+      const res = await fetch(
+        `/api/circles/${encodeURIComponent(ownerModalBit.id)}/owner`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nextOwnerId }),
+        }
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "تغییر هد بیت ناموفق بود.", "error");
+        return;
+      }
+      showToast(`هد بیت «${ownerModalBit.name}» با موفقیت تغییر کرد.`, "success");
+      setOwnerModalBit(null);
+      window.dispatchEvent(new Event("bitok:data-changed"));
+      await refreshMe();
+      await loadBits();
+    } finally {
+      setSavingOwner(false);
     }
   };
 
@@ -192,11 +238,26 @@ export default function BitsPage() {
                         : "دسترسی طبق ماتریس نقش"}
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {b.ownerName && (
                       <span className="rounded-full bg-[var(--bg-recessed)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)]">
                         هد بیت: {b.ownerName}
                       </span>
+                    )}
+                    {isSecretary && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setOwnerModalBit(b);
+                          setNextOwnerId(b.ownerId ?? "");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+                      >
+                        <UserCheck className="h-3 w-3" strokeWidth={1.75} />
+                        <span>تغییر هد بیت</span>
+                      </button>
                     )}
                   </div>
                 </div>
@@ -253,6 +314,20 @@ export default function BitsPage() {
             />
           </div>
           <div>
+            <label className="block text-xs font-medium mb-1">هد بیت اولیه</label>
+            <select
+              value={newOwnerId || me?.user.id || ""}
+              onChange={(e) => setNewOwnerId(e.target.value)}
+              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+            >
+              {(me?.members ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
             <label className="block text-xs font-medium mb-1">رنگ اختصاصی</label>
             <div className="flex items-center gap-2">
               {["#254EDB", "#0D9488", "#7C3AED", "#DB2777", "#D97706", "#475569"].map(
@@ -276,6 +351,61 @@ export default function BitsPage() {
             </Button>
             <Button type="submit" loading={saving}>
               ساخت بیت
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(ownerModalBit)}
+        onClose={() => setOwnerModalBit(null)}
+        title={ownerModalBit ? `تغییر هد بیت ${ownerModalBit.name}` : "تغییر هد بیت"}
+      >
+        <form onSubmit={handleChangeBitHead} className="space-y-4">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)]/60 px-3.5 py-2.5 text-xs text-[var(--ink-muted)]">
+            هد بیت فعلی:{" "}
+            <strong className="text-[var(--ink-primary)]">
+              {ownerModalBit?.ownerName || "تعیین‌نشده"}
+            </strong>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1.5">
+              هد بیت جدید (انتخاب از اعضای انجمن)
+            </label>
+            <select
+              required
+              value={nextOwnerId}
+              onChange={(e) => setNextOwnerId(e.target.value)}
+              className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+            >
+              <option value="">انتخاب فرد...</option>
+              {(me?.members ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName}
+                  {m.id === ownerModalBit?.ownerId ? " (هد فعلی)" : ""}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
+              مطابق ساختار دسترسی، تعیین و تغییر هد بیت منحصراً در اختیار دبیر انجمن است و دسترسی مدیریتی بیت و رویدادهای آن به هد جدید منتقل می‌شود.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOwnerModalBit(null)}
+            >
+              انصراف
+            </Button>
+            <Button
+              type="submit"
+              loading={savingOwner}
+              disabled={!nextOwnerId || nextOwnerId === ownerModalBit?.ownerId}
+            >
+              ثبت هد بیت جدید
             </Button>
           </div>
         </form>

@@ -295,4 +295,36 @@ describe("Comprehensive 6-role RBAC across all scopes & sibling circles", () => 
     expect(await standaloneLib.listStandaloneTasksForUser("u-plain")).toHaveLength(0);
     expect((await rolesOverviewLib.getRolesOverviewForUser("u-plain")).roles).toHaveLength(0);
   });
+
+  it("restricts Head of Bit replacement strictly to the Secretary", async () => {
+    // Head of BitChallenge CANNOT replace Head of BitChallenge or BitMedia
+    await expect(
+      structure.replaceCircleOwner({
+        actorId: "u-head-ch",
+        circleId: bitChallengeId,
+        nextOwnerId: "u-coord-a",
+      })
+    ).rejects.toThrow();
+    await expect(
+      structure.replaceCircleOwner({
+        actorId: "u-coord-a",
+        circleId: bitChallengeId,
+        nextOwnerId: "u-coord-a",
+      })
+    ).rejects.toThrow();
+
+    // Secretary CAN replace Head of BitMedia and restore it
+    await structure.replaceCircleOwner({
+      actorId: "u-sec",
+      circleId: bitMediaId,
+      nextOwnerId: "u-coord-b",
+    });
+    const mediaDetail = await structure.getCircleDetailForUser("u-sec", bitMediaId);
+    expect(mediaDetail.circle.ownerId).toBe("u-coord-b");
+    await structure.replaceCircleOwner({
+      actorId: "u-sec",
+      circleId: bitMediaId,
+      nextOwnerId: "u-head-md",
+    });
+  });
 });
