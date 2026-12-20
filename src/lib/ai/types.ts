@@ -140,6 +140,8 @@ export type ProposedAiAction =
       label: string;
       eventId: string;
       eventTitle: string;
+      roleId?: string | null;
+      roleTitle?: string | null;
       tasks: Array<{
         title: string;
         description?: string;
@@ -165,6 +167,13 @@ export type ProposedAiAction =
     }
   | {
       id: string;
+      type: "resume_task";
+      label: string;
+      taskId: string;
+      taskTitle: string;
+    }
+  | {
+      id: string;
       type: "submit_request";
       label: string;
       taskId: string;
@@ -174,18 +183,46 @@ export type ProposedAiAction =
     }
   | {
       id: string;
+      type: "resolve_request";
+      label: string;
+      requestId: string;
+      taskId: string;
+      taskTitle: string;
+      decision: "approved" | "rejected";
+      decisionNote?: string;
+    }
+  | {
+      id: string;
       type: "navigate";
       label: string;
       path: string;
     };
 
+export type AskAiTabKey =
+  | "home"
+  | "events"
+  | "event_detail"
+  | "tasks"
+  | "bits"
+  | "bit_detail"
+  | "tags"
+  | "meetings"
+  | "members"
+  | "dashboard"
+  | "reports"
+  | "settings"
+  | "trash";
+
 export interface AskAiCircleSummary {
   id: string;
+  parentId?: string | null;
+  slug?: string | null;
   title: string;
   kind: "association" | "bit" | "event" | "workgroup";
   status: "active" | "completed" | "archived";
   ownerName: string;
   canManage: boolean;
+  userRelation?: string;
 }
 
 export interface AskAiTaskSummary {
@@ -195,34 +232,91 @@ export interface AskAiTaskSummary {
   status: string;
   eventId: string;
   eventTitle: string;
+  bitTitle?: string;
   roleId: string | null;
+  roleTitle?: string | null;
   assigneeId: string | null;
   assigneeName: string | null;
   dueAt: string | null;
   canManage: boolean;
   canComplete: boolean;
+  canResume?: boolean;
+  subtasksTotal?: number;
+  subtasksDone?: number;
+  sourceKind?: "event" | "standalone";
 }
 
 export interface AskAiMemberSummary {
   id: string;
   fullName: string;
+  loadLevel?: LoadLevel;
+  activeCount?: number;
+}
+
+export interface AskAiRoleSummary {
+  id: string;
+  circleId: string;
+  title: string;
+  mentorId: string | null;
+  mentorName: string | null;
+  canManage: boolean;
+}
+
+export interface AskAiCollaborationSummary {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  requestingBitTitle: string;
+  providingBitTitle: string;
+  mode: "outsourcing" | "mentorship";
+  description: string;
+}
+
+export interface AskAiSummaryCounts {
+  totalVisibleCircles: number;
+  activeEvents: number;
+  visibleTasks: number;
+  myActiveTasks: number;
+  unassignedTasks: number;
+  pausedTasks: number;
+  overdueTasks: number;
+  pendingRequests: number;
+  upcomingMeetings: number;
+  standaloneTasks: number;
 }
 
 export interface AskAiContext {
   userId: string;
   userFullName: string;
   isSecretary: boolean;
+  userRoleSummary?: string;
   todayIso: string;
   todayJalali: string;
+  activeTab?: AskAiTabKey;
+  activePath?: string;
   focusedCircleId?: string;
   focusedTaskId?: string;
+  summaryCounts?: AskAiSummaryCounts;
   circles: AskAiCircleSummary[];
   tasks: AskAiTaskSummary[];
+  standaloneTasks?: Array<{
+    id: string;
+    title: string;
+    bitId: string | null;
+    bitName: string | null;
+    status: string;
+    assigneeId: string | null;
+    assigneeName: string | null;
+    dueAt: string | null;
+  }>;
   membersByCircle: Record<string, AskAiMemberSummary[]>;
+  rolesByEvent?: Record<string, AskAiRoleSummary[]>;
+  collaborations?: AskAiCollaborationSummary[];
   pendingRequests: Array<{
     id: string;
     taskId: string;
     taskTitle: string;
+    eventId?: string;
     kind: "pause" | "withdrawal";
     reason: string;
     requesterName: string;

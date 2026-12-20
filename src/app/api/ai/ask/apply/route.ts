@@ -12,6 +12,8 @@ import {
   assignEventTask,
   completeEventTask,
   createEventTask,
+  resolveTaskRequest,
+  resumeEventTask,
   submitTaskRequest,
 } from "@/lib/system-tasks";
 
@@ -32,6 +34,7 @@ const ApplyActionSchema = z.discriminatedUnion("type", [
     id: z.string().optional(),
     type: z.literal("create_tasks"),
     eventId: z.string().min(1),
+    roleId: z.string().min(1).nullable().optional(),
     tasks: z.array(SubtaskItemSchema).min(1).max(10),
   }),
   z.object({
@@ -47,10 +50,22 @@ const ApplyActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     id: z.string().optional(),
+    type: z.literal("resume_task"),
+    taskId: z.string().min(1),
+  }),
+  z.object({
+    id: z.string().optional(),
     type: z.literal("submit_request"),
     taskId: z.string().min(1),
     kind: z.enum(["pause", "withdrawal"]),
     reason: z.string().trim().min(2).max(1000),
+  }),
+  z.object({
+    id: z.string().optional(),
+    type: z.literal("resolve_request"),
+    requestId: z.string().min(1),
+    decision: z.enum(["approved", "rejected"]),
+    decisionNote: z.string().trim().max(500).optional(),
   }),
 ]);
 
@@ -110,6 +125,7 @@ export async function POST(req: Request) {
             const newId = await createEventTask({
               actorId: user.id,
               eventId: action.eventId,
+              roleId: action.roleId ?? null,
               title: t.title,
               description: t.description,
               assigneeId: t.assigneeId ?? null,
@@ -130,6 +146,12 @@ export async function POST(req: Request) {
             taskId: action.taskId,
           });
           results.push({ id: action.id, type: action.type, ok: true });
+        } else if (action.type === "resume_task") {
+          await resumeEventTask({
+            actorId: user.id,
+            taskId: action.taskId,
+          });
+          results.push({ id: action.id, type: action.type, ok: true });
         } else if (action.type === "submit_request") {
           const reqId = await submitTaskRequest({
             actorId: user.id,
@@ -143,6 +165,14 @@ export async function POST(req: Request) {
             ok: true,
             createdIds: [reqId],
           });
+        } else if (action.type === "resolve_request") {
+          await resolveTaskRequest({
+            actorId: user.id,
+            requestId: action.requestId,
+            decision: action.decision,
+            decisionNote: action.decisionNote,
+          });
+          results.push({ id: action.id, type: action.type, ok: true });
         }
       } catch (actionErr) {
         results.push({

@@ -316,6 +316,14 @@ export default function EventDetailPage() {
   }, [eventId, me?.circles, me?.members]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const taskParam = new URLSearchParams(window.location.search).get("task");
+    if (taskParam) {
+      setFocusedTaskId(taskParam);
+    }
+  }, [eventId]);
+
+  useEffect(() => {
     void loadData();
     const onRefresh = () => void loadData();
     window.addEventListener("bitok:data-changed", onRefresh);

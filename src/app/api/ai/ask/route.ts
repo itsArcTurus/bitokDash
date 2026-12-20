@@ -25,7 +25,26 @@ const AskRequestSchema = z.object({
   context: z
     .object({
       circleId: z.string().min(1).optional(),
+      bitSlug: z.string().min(1).optional(),
       taskId: z.string().min(1).optional(),
+      activePath: z.string().max(300).optional(),
+      activeTab: z
+        .enum([
+          "home",
+          "events",
+          "event_detail",
+          "tasks",
+          "bits",
+          "bit_detail",
+          "tags",
+          "meetings",
+          "members",
+          "dashboard",
+          "reports",
+          "settings",
+          "trash",
+        ])
+        .optional(),
     })
     .optional(),
 });
@@ -46,7 +65,11 @@ export async function POST(req: Request) {
         actorId: user.id,
         actorFullName: user.fullName,
         focusedCircleId: parsed.data.context?.circleId,
+        focusedBitSlug: parsed.data.context?.bitSlug,
         focusedTaskId: parsed.data.context?.taskId,
+        activePath: parsed.data.context?.activePath,
+        activeTab: parsed.data.context?.activeTab,
+        messageHint: parsed.data.message,
       }),
       getV2AiConfigOverride(),
     ]);

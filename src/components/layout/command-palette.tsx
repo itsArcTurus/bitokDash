@@ -403,6 +403,17 @@ export function CommandPalette({
         icon: Sparkles,
         run: () => runAiCommand(q),
       });
+    } else if (!canUseAi && onOpenAskAi && q.length >= 3) {
+      list.push({
+        id: "cmd-ask-ai-member",
+        group: "دستیار هوشمند",
+        label: `پرسش از AI دربارهٔ «${q}»`,
+        icon: Sparkles,
+        run: () => {
+          onClose();
+          onOpenAskAi(q);
+        },
+      });
     }
 
     // 1. Direct `+ ...` or `/task ...` -> opens clean 4-option quick-task card
@@ -722,6 +733,7 @@ export function CommandPalette({
     aiRouting,
     onClose,
     onOpenAiStudio,
+    onOpenAskAi,
     router,
     toggleTheme,
     switchAssociation,

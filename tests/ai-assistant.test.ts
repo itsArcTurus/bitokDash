@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
-import { askBitokAssistant, groundProposedActions } from "@/lib/ai/assistant";
+import {
+  AskAiOutputSchema,
+  askBitokAssistant,
+  classifyAskIntent,
+  formatAssistantPrompt,
+  groundProposedActions,
+  sanitizeNavigatePath,
+} from "@/lib/ai/assistant";
 import { heuristicCommandParse } from "@/lib/ai/command-router";
 import type { AskAiContext } from "@/lib/ai/types";
 
@@ -110,10 +117,32 @@ describe("Ask Bitok AI Assistant", () => {
           type: "create_subtasks",
           label: "ایجاد ۲ زیرتسک برای بسته خوش‌آمدگویی",
           taskId: "task-1",
-          subtasks: [
+          eventId: null,
+          roleId: null,
+          requestId: null,
+          assigneeId: null,
+          kind: null,
+          decision: null,
+          reason: null,
+          path: null,
+          items: [
             { title: "بررسی قیمت اقلام", description: "استعلام قیمت", assigneeId: "member-1" },
             { title: "طراحی بسته‌بندی", description: "آماده‌سازی طرح", assigneeId: "member-2" },
           ],
+        },
+        {
+          type: "navigate",
+          label: "باز کردن صفحه تسک",
+          taskId: null,
+          eventId: null,
+          roleId: null,
+          requestId: null,
+          assigneeId: null,
+          kind: null,
+          decision: null,
+          reason: null,
+          path: "/events/ev-1?task=task-1",
+          items: null,
         },
       ],
     });
@@ -126,7 +155,7 @@ describe("Ask Bitok AI Assistant", () => {
     });
 
     expect(result.source).toBe("gemini");
-    expect(result.proposedActions).toHaveLength(1);
+    expect(result.proposedActions).toHaveLength(2);
     const act = result.proposedActions[0];
     expect(act.type).toBe("create_subtasks");
     if (act.type === "create_subtasks") {
@@ -135,6 +164,99 @@ describe("Ask Bitok AI Assistant", () => {
       expect(act.subtasks[0].assigneeName).toBe("علی رضایی");
       expect(act.subtasks[1].assigneeName).toBe("زهرا شریفی");
     }
+    expect(result.proposedActions[1].type).toBe("navigate");
+  });
+
+  it("validates resume_task, resolve_request, duplicate subtasks, and route allowlist", () => {
+    const pausedCtx: AskAiContext = {
+      ...SAMPLE_CONTEXT,
+      tasks: [
+        ...SAMPLE_CONTEXT.tasks,
+        {
+          id: "task-paused",
+          title: "تست متوقف‌شده",
+          description: "",
+          status: "paused",
+          eventId: "ev-1",
+          eventTitle: "مراسم معارفه",
+          roleId: "role-1",
+          assigneeId: "member-1",
+          assigneeName: "علی رضایی",
+          dueAt: null,
+          canManage: true,
+          canComplete: true,
+          canResume: true,
+        },
+      ],
+    };
+
+    const { actions, warnings } = groundProposedActions(
+      [
+        {
+          type: "resume_task",
+          label: "ازسرگیری تسک متوقف",
+          taskId: "task-paused",
+        },
+        {
+          type: "resolve_request",
+          label: "تایید درخواست وقفه",
+          requestId: "req-1",
+          decision: "approved",
+          reason: "موافقت منتور",
+        },
+        {
+          type: "create_subtasks",
+          label: "شکستن با آیتم تکراری",
+          taskId: "task-1",
+          items: [
+            { title: "رزرو سالن اصلی", description: "", assigneeId: null },
+            { title: "چاپ برچسب نام", description: "", assigneeId: "member-1" },
+          ],
+        },
+        {
+          type: "navigate",
+          label: "لینک خارجی مخرب",
+          path: "//evil.com",
+        },
+      ],
+      pausedCtx
+    );
+
+    expect(warnings.some((w) => w.includes("تکراری"))).toBe(true);
+    expect(actions.map((a) => a.type)).toEqual([
+      "resume_task",
+      "resolve_request",
+      "create_subtasks",
+    ]);
+    expect(sanitizeNavigatePath("/requests")).toBe("/");
+    expect(sanitizeNavigatePath("/calendar")).toBe("/meetings");
+    expect(sanitizeNavigatePath("/events/ev-1?task=task-1")).toBe("/events/ev-1?task=task-1");
+    expect(sanitizeNavigatePath("https://evil.com")).toBeNull();
+  });
+
+  it("budgets prompt context by intent and uses compact Gemini-safe schema", () => {
+    const policyClassify = classifyAskIntent("قوانین سطح دایره‌ها و BitMedia چطوره؟", {
+      ...SAMPLE_CONTEXT,
+      focusedTaskId: undefined,
+      focusedCircleId: undefined,
+    });
+    expect(policyClassify).toEqual({ intent: "policy", tier: "router" });
+
+    const policyPrompt = formatAssistantPrompt(
+      { ...SAMPLE_CONTEXT, focusedTaskId: undefined, focusedCircleId: undefined },
+      "قوانین بیتوک چیه؟",
+      undefined,
+      "policy"
+    );
+    expect(policyPrompt).toContain("صرفه‌جویی توکن");
+    expect(policyPrompt).not.toContain("رزرو سالن اصلی");
+
+    // Ensure AskAiOutputSchema parses clean minimal payload without string length errors
+    const parsed = AskAiOutputSchema.safeParse({
+      answer: "پاسخ کوتاه",
+      proposedActions: [],
+    });
+    expect(parsed.success).toBe(true);
   });
 
   it("scrubs unauthorized or hallucinated task/assignee IDs from proposedActions", () => {
