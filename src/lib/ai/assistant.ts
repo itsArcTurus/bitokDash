@@ -134,26 +134,7 @@ const ASK_AI_SYSTEM_PROMPT = `تو دستیار هوشمند سامانه مدی
 - submit_request: فقط وقتی خود کاربر مسئول فعلی تسک است (assigneeId === userId).
 - resolve_request: فقط وقتی reviewerId === userId؛ decision یکی از "approved" یا "rejected".
 
-ساختار دقیق JSON خروجی (فیلدهای بلااستفاده را null بگذار):
-{
-  "answer": "پاسخ فارسی دقیق و کوتاه",
-  "proposedActions": [
-    {
-      "type": "navigate" | "create_subtasks" | "create_tasks" | "assign_task" | "complete_task" | "resume_task" | "submit_request" | "resolve_request",
-      "label": "عنوان کوتاه کارت اقدام یا لینک",
-      "taskId": null,
-      "eventId": null,
-      "roleId": null,
-      "requestId": null,
-      "assigneeId": null,
-      "kind": null,
-      "decision": null,
-      "reason": null,
-      "path": null,
-      "items": null
-    }
-  ]
-}`;
+پاسخ را در قالب JSON با فیلدهای answer (متن فارسی) و proposedActions (حداکثر ۵ اقدام؛ فیلدهای بلااستفاده را null بگذار) برگردان.`;
 
 export type AskIntentCategory =
   | "policy"
@@ -275,6 +256,9 @@ export function formatAssistantPrompt(
             .join("\n")
         : "ندارد.";
 
+  const relevantEventIds = new Set<string>(taskSlice.map((t) => t.eventId));
+  if (ctx.focusedCircleId) relevantEventIds.add(ctx.focusedCircleId);
+
   const includeMembers =
     intent === "action" ||
     intent === "tab_focus" ||
@@ -284,13 +268,17 @@ export function formatAssistantPrompt(
   const membersText =
     memberEntries.length > 0
       ? memberEntries
-          .filter(([cid]) => !ctx.focusedCircleId || cid === ctx.focusedCircleId || intent !== "tab_focus" || memberEntries.length <= 4)
-          .slice(0, 8)
+          .filter(([cid]) =>
+            ctx.focusedCircleId
+              ? cid === ctx.focusedCircleId || relevantEventIds.has(cid)
+              : relevantEventIds.has(cid)
+          )
+          .slice(0, 4)
           .map(
             ([cid, list]) =>
               `- Circle ${cid}: ${
                 list
-                  .slice(0, 15)
+                  .slice(0, 10)
                   .map(
                     (m) =>
                       `${m.fullName} [${m.id}${m.loadLevel ? `,بار:${m.loadLevel}` : ""}]`
@@ -304,8 +292,12 @@ export function formatAssistantPrompt(
   const rolesText =
     ctx.rolesByEvent && (intent === "action" || ctx.focusedCircleId || ctx.activeTab === "tags" || /(نقش|منتور)/.test(message))
       ? Object.entries(ctx.rolesByEvent)
-          .filter(([cid]) => !ctx.focusedCircleId || cid === ctx.focusedCircleId || ctx.activeTab === "tags")
-          .slice(0, 6)
+          .filter(([cid]) =>
+            ctx.focusedCircleId
+              ? cid === ctx.focusedCircleId
+              : ctx.activeTab === "tags" || relevantEventIds.has(cid)
+          )
+          .slice(0, 4)
           .map(
             ([cid, roles]) =>
               `- Ev ${cid}: ${roles.map((r) => `${r.title} [${r.id}|mentor:${r.mentorName ?? "ندارد"}|mgr:${r.canManage ? 1 : 0}]`).join("، ")}`

@@ -90,13 +90,13 @@ describe("AI Provider Layer", () => {
     expect(routerCfg).toEqual({
       provider: "gemini",
       apiKey: "k",
-      model: "gemini-2.5-flash-lite",
+      model: "gemini-3.5-flash-lite",
       explicitModel: false,
     });
     expect(repairCfg).toEqual({
       provider: "gemini",
       apiKey: "k",
-      model: "gemini-2.5-flash-lite",
+      model: "gemini-3.5-flash-lite",
       explicitModel: false,
     });
     expect(decomposerCfg).toEqual({
@@ -307,12 +307,12 @@ describe("AI Provider Layer", () => {
     let calls400 = 0;
     const badKeyModel = new MockLanguageModelV4({
       provider: "google.generative-ai",
-      modelId: "gemini-2.5-flash-lite",
+      modelId: "gemini-3.5-flash-lite",
       doGenerate: async () => {
         calls400++;
         throw new APICallError({
           message: "API key not valid. Please pass a valid API key.",
-          url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+          url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
           requestBodyValues: {},
           statusCode: 400,
           responseBody: JSON.stringify({
