@@ -14,7 +14,7 @@ import { TaskTable } from "@/components/tasks/task-table";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { WorkloadChart } from "@/components/dashboard/workload-chart";
 import type { HydratedTask } from "@/lib/task-queries";
-import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
+import { normalizeTaskForUi } from "@/lib/task-normalize";
 import type { MemberWorkloadRow } from "@/lib/workload-analytics";
 
 interface BitSubSectionTag {
@@ -101,7 +101,7 @@ export default function BitDetailPage() {
         setEditDesc(found.description || "");
         setTasks(
           (bd.tasks ?? []).map((t: Record<string, unknown>) =>
-            normalizeLegacyTask(t, selectedTermId || "")
+            normalizeTaskForUi(t, selectedTermId || "")
           )
         );
         setSubSections(bd.roles ?? []);

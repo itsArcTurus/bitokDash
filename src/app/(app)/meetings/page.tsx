@@ -30,7 +30,7 @@ import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { MeetingModal } from "@/components/meetings/meeting-modal";
 import { formatJalali, formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
 import type { HydratedTask } from "@/lib/task-queries";
-import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
+import { normalizeTaskForUi } from "@/lib/task-normalize";
 
 export interface MeetingAttendee {
   userId: string;
@@ -163,7 +163,7 @@ function MeetingsPageInner() {
         const td = await tasksRes.json();
         setTasks(
           (td.tasks ?? []).map((t: Record<string, unknown>) =>
-            normalizeLegacyTask(
+            normalizeTaskForUi(
               {
                 ...t,
                 bitId: t.eventId ?? "",

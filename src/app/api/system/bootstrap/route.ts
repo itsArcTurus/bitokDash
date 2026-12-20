@@ -17,17 +17,27 @@ import {
 } from "@/lib/system-auth";
 
 const UserInputSchema = z.object({
-  username: z.string().trim().min(2).max(40),
+  username: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-zA-Z0-9._-]+$/, "نام کاربری فقط می‌تواند شامل حروف انگلیسی، عدد، نقطه و خط تیره باشد."),
   fullName: z.string().trim().min(2).max(80),
   password: z.string().min(6).max(120),
 });
 
 const BootstrapSchema = z.object({
   associationTitle: z.string().trim().min(2).max(100).optional(),
+  termName: z.string().trim().min(2).max(80).optional(),
   secretary: z.union([z.object({ userId: z.string().min(1) }), UserInputSchema]),
   heads: z.record(
     z.enum(initialBitSlugs),
-    z.union([z.object({ userId: z.string().min(1) }), UserInputSchema])
+    z.union([
+      z.object({ userId: z.string().min(1) }),
+      z.object({ sameAsSecretary: z.literal(true) }),
+      UserInputSchema,
+    ])
   ),
 });
 
@@ -48,6 +58,7 @@ export async function POST(req: Request) {
     }
 
     const now = new Date().toISOString();
+    const createdInBatch = new Map<string, { id: string; username: string }>();
 
     async function ensureUser(
       spec: { userId: string } | z.infer<typeof UserInputSchema>
@@ -62,6 +73,9 @@ export async function POST(req: Request) {
       }
 
       const normalizedUsername = spec.username.toLowerCase();
+      const fromBatch = createdInBatch.get(normalizedUsername);
+      if (fromBatch) return fromBatch;
+
       const [existingUser] = await systemDb
         .select({ id: systemUsers.id, username: systemUsers.username })
         .from(systemUsers)
@@ -78,7 +92,9 @@ export async function POST(req: Request) {
         isActive: true,
         createdAt: now,
       });
-      return { id, username: normalizedUsername };
+      const created = { id, username: normalizedUsername };
+      createdInBatch.set(normalizedUsername, created);
+      return created;
     }
 
     const secretary = await ensureUser(parsed.data.secretary);
@@ -88,14 +104,19 @@ export async function POST(req: Request) {
       if (!headSpec) {
         return jsonErr(`تعیین Head برای بیت ${slug} الزامی است.`, 400);
       }
-      const u = await ensureUser(headSpec);
-      headIds[slug] = u.id;
+      if ("sameAsSecretary" in headSpec) {
+        headIds[slug] = secretary.id;
+      } else {
+        const u = await ensureUser(headSpec);
+        headIds[slug] = u.id;
+      }
     }
 
     const associationId = await bootstrapAssociation({
       secretaryId: secretary.id,
       headIds,
       title: parsed.data.associationTitle,
+      termName: parsed.data.termName,
     });
 
     const token = await createSystemSessionToken({

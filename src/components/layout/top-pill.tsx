@@ -13,14 +13,11 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  UserCog,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { useTheme } from "@/components/providers/theme-provider";
 import { formatJalali, toPersianDigits } from "@/lib/jalali";
 import { NotificationPopover } from "./notification-popover";
-
-import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 
 export function TopPill({
   onOpenAskAi,
@@ -34,7 +31,6 @@ export function TopPill({
     selectedTermId,
     setSelectedTermId,
     switchAssociation,
-    switchDemoUser,
   } = useApp();
   const { theme, toggleTheme } = useTheme();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -258,29 +254,6 @@ export function TopPill({
                       className="mt-1 h-9 w-full rounded-lg bg-[var(--bg-canvas)] px-2">
                       {me.terms.map(t=><option key={t.id} value={t.id}>{t.name}{t.isActive?"":" (بسته)"}</option>)}
                     </select></label>}
-                  {me.demoSwitcherEnabled && (
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] px-1">
-                        <UserCog className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        <span>تغییر سریع نقش دمو</span>
-                      </div>
-                      <select
-                        aria-label="تغییر سریع نقش دمو"
-                        value={me.user.username}
-                        onChange={(e) => {
-                          switchDemoUser(e.target.value);
-                          setProfileOpen(false);
-                        }}
-                        className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 text-xs text-[var(--ink-primary)] outline-none cursor-pointer"
-                      >
-                        {DEMO_ACCOUNTS.map((r) => (
-                          <option key={r.username} value={r.username}>
-                            {r.name} ({r.role})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
 
                   <div className="space-y-1 pt-1">
                     <button

@@ -32,7 +32,7 @@ import {
   type CalendarMeetingItem,
 } from "@/components/tasks/jalali-calendar";
 import { formatJalali, formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
-import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
+import { normalizeTaskForUi } from "@/lib/task-normalize";
 import type { HydratedTask } from "@/lib/task-queries";
 
 type StandaloneStatus =
@@ -253,9 +253,9 @@ function StandaloneTasksInner() {
         isLocked: false,
       };
       eligible[t.id] = t.bitId ? bitMembersMap[t.bitId] ?? allMembers : allMembers;
-      return normalizeLegacyTask({
+      return normalizeTaskForUi({
         ...t,
-        bitId: t.bitId ?? "assoc",
+        bitId: t.bitId ?? "",
         bitName: t.bitTitle,
         bitColor: color,
         tags: [],

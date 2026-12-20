@@ -535,9 +535,7 @@ async function seedSystemDemo(reset = false) {
       },
     ]);
 
-    const { alignDemo } = await import("./align-demo");
-    await alignDemo();
-    console.log("[db:seed:system] Seeded Bitok v2 demo data successfully.");
+    console.log("[db:seed:system] Seeded Bitok v2 data successfully.");
   } finally {
     systemClient.close();
   }

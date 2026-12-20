@@ -5,7 +5,7 @@ import { collaborations, prerequisites, systemTerms, taskRequests } from "@/db/s
 import { activeTaskMentors, getVisibleCirclesForUser } from "./system-permissions";
 import { replacementMembers, listTasksForUser } from "./system-tasks";
 import { listMeetingsForUser } from "./system-meetings";
-import { normalizeLegacyTask } from "./legacy-demo-data";
+import { normalizeTaskForUi } from "./task-normalize";
 import { formatRelativeJalali } from "./jalali";
 
 const palette: Record<string, string> = {
@@ -89,7 +89,7 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
         (t.assigneeId === actor ? " در انتظار تصمیم" : " در انتظار بررسی") :
         t.status === "unassigned" ? "بدون مسئول" : t.status === "paused" ? "متوقف" :
         relativeDeadline.isOverdue ? "عقب‌افتاده" : "";
-      const task = normalizeLegacyTask({ ...t, associationId: root?.circle.id, bitId: bit?.id, bitName: bit?.label, bitColor: bit?.color,
+      const task = normalizeTaskForUi({ ...t, associationId: root?.circle.id, bitId: bit?.id, bitName: bit?.label, bitColor: bit?.color,
         relativeDeadline }, term?.id ?? "");
       return { ...task, request, blockingCleared: false, attentionReason: reason, isAssignedToMe: t.assigneeId === actor,
         mentored: (entry.isDirectOwner && entry.circle.kind === "workgroup") || !!(entry.isMember && t.roleId && entry.mentoredRoleIds.includes(t.roleId)) };

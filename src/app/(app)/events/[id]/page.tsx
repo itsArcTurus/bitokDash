@@ -40,7 +40,7 @@ import {
   type CriticalPathTaskInput,
 } from "@/lib/critical-path";
 import { formatRelativeJalali, toPersianDigits } from "@/lib/jalali";
-import { normalizeLegacyTask } from "@/lib/legacy-demo-data";
+import { normalizeTaskForUi } from "@/lib/task-normalize";
 import type { HydratedTask } from "@/lib/task-queries";
 
 type V2Status = "in_progress" | "unassigned" | "paused" | "completed" | "cancelled";
@@ -449,7 +449,7 @@ export default function EventDetailPage() {
       };
       eligible[t.id] = t.roleId ? membersOpts.filter(m =>
         roles.find(r => r.id === t.roleId)?.members?.some(rm => rm.userId === m.id)) : membersOpts;
-      return normalizeLegacyTask(
+      return normalizeTaskForUi(
         {
           ...t,
           bitId: parentCircle?.id ?? eventCircle?.id ?? "",

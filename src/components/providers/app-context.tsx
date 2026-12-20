@@ -118,7 +118,6 @@ interface AppContextValue {
   setSelectedTermId: (termId: string) => void;
   refreshMe: () => Promise<void>;
   switchAssociation: (id: string) => Promise<void>;
-  switchDemoUser: (username: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue>({
@@ -128,7 +127,6 @@ const AppContext = createContext<AppContextValue>({
   setSelectedTermId: () => {},
   refreshMe: async () => {},
   switchAssociation: async () => {},
-  switchDemoUser: async () => {},
 });
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
@@ -233,7 +231,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         associations: Array.isArray(raw.associations) ? raw.associations : [association],
         terms,
         activeTerm: raw.activeTerm ?? terms.find((t) => t.isActive) ?? null,
-        demoSwitcherEnabled: Boolean(raw.demoSwitcherEnabled),
+        demoSwitcherEnabled: false,
         aiStatus: raw.aiStatus ?? { connected: false, provider: "gemini", source: "none" },
         unreadMessagesCount: Number(raw.unreadMessagesCount ?? 0),
         permissions: raw.permissions ?? {
@@ -284,19 +282,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const switchDemoUser = async (username: string) => {
-    const res = await fetch("/api/auth/demo-switch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username }),
-    });
-    if (res.ok) {
-      setSelectedTermId(null);
-      await refreshMe();
-      router.refresh();
-    }
-  };
-
   return (
     <AppContext.Provider
       value={{
@@ -306,7 +291,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setSelectedTermId,
         refreshMe,
         switchAssociation,
-        switchDemoUser,
       }}
     >
       {children}
