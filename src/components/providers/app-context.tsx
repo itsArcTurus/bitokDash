@@ -69,6 +69,7 @@ export interface AppMeContext {
     email: string;
     avatarColor: string;
     mustChangePassword: boolean;
+    onboardingCompleted: boolean;
   };
   association: AppAssociation;
   associations: AppAssociation[];
@@ -226,6 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           email: raw.user?.email ?? "",
           avatarColor: raw.user?.avatarColor ?? "#254EDB",
           mustChangePassword: Boolean(raw.user?.mustChangePassword),
+          onboardingCompleted: Boolean(raw.user?.onboardingCompleted),
         },
         association,
         associations: Array.isArray(raw.associations) ? raw.associations : [association],

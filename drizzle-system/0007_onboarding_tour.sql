@@ -1,0 +1,1 @@
+ALTER TABLE `system_users` ADD `onboarding_completed` integer DEFAULT false NOT NULL;

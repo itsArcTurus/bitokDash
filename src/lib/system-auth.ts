@@ -81,6 +81,7 @@ export interface ActiveSystemUser {
   username: string;
   fullName: string;
   isActive: boolean;
+  onboardingCompleted: boolean;
   createdAt: string;
 }
 
@@ -98,6 +99,7 @@ export async function getCurrentSystemUser(): Promise<ActiveSystemUser | null> {
       username: systemUsers.username,
       fullName: systemUsers.fullName,
       isActive: systemUsers.isActive,
+      onboardingCompleted: systemUsers.onboardingCompleted,
       createdAt: systemUsers.createdAt,
     })
     .from(systemUsers)

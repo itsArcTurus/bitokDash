@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Compass,
   Home,
   KeyRound,
   LogOut,
@@ -21,8 +22,10 @@ import { NotificationPopover } from "./notification-popover";
 
 export function TopPill({
   onOpenAskAi,
+  onStartTour,
 }: {
   onOpenAskAi?: () => void;
+  onStartTour?: () => void;
 } = {}) {
   const pathname = usePathname();
   const router = useRouter();
@@ -163,6 +166,7 @@ export function TopPill({
               <span className="h-3.5 w-px bg-[var(--border-hairline)] hidden sm:block" />
               <button
                 type="button"
+                data-tour="top-ask-ai"
                 onClick={onOpenAskAi}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
               >
@@ -200,6 +204,7 @@ export function TopPill({
           {me && (
             <button
               type="button"
+              data-tour="top-profile"
               onClick={() => setProfileOpen((o) => !o)}
               aria-label="حساب کاربری"
               className="flex items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 h-9 hover:bg-[var(--bg-hover)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
@@ -268,6 +273,20 @@ export function TopPill({
                         <Moon className="h-4 w-4 text-[var(--ink-muted)]" strokeWidth={1.75} />
                       )}
                     </button>
+
+                    {onStartTour && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          onStartTour();
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      >
+                        <span>راهنمای آشنایی با سایت</span>
+                        <Compass className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                      </button>
+                    )}
 
                     <Link
                       href="/settings"

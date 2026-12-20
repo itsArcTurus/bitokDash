@@ -237,6 +237,7 @@ export function BottomDock({
       >
         <button
           type="button"
+          data-tour="dock-modules"
           onClick={() =>
             setOpenMenu((m) => (m === "modules" ? null : "modules"))
           }
@@ -270,6 +271,7 @@ export function BottomDock({
 
         <button
           type="button"
+          data-tour="dock-comms"
           onClick={() => {
             setChatPeerId(null);
             setOpenMenu((m) => (m === "comms" ? null : "comms"));
@@ -292,6 +294,7 @@ export function BottomDock({
 
         <Link
           href="/dashboard"
+          data-tour="dock-dashboard"
           onClick={() => setOpenMenu(null)}
           title="داشبورد"
           className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
