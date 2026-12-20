@@ -86,7 +86,7 @@ export function BottomDock({
           { href: "/meetings", label: "تقویم و جلسات انجمن", icon: CalendarClock },
         ]
       : []),
-    { href: "/tasks", label: "رویدادها و تسک‌ها", icon: CheckSquare },
+    { href: "/tasks", label: "فهرست تسک‌ها", icon: CheckSquare },
     { href: "/events", label: "فهرست رویدادها", icon: FolderKanban },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
     { href: "/tags", label: "زیربخش‌ها و منتورها", icon: Tag },

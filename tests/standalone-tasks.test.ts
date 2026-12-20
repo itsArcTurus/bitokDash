@@ -1,0 +1,123 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const testDbFile = join(tmpdir(), `bitok-standalone-tasks-${crypto.randomUUID()}.db`);
+process.env.SYSTEM_DATABASE_URL = `file:${testDbFile.replaceAll("\\", "/")}`;
+const migrationDir = new URL("../drizzle-system/", import.meta.url);
+
+describe("standalone tasks 6-role RBAC", () => {
+  let client: (typeof import("../src/db/system-db"))["systemClient"];
+  let db: (typeof import("../src/db/system-db"))["systemDb"];
+  let schema: typeof import("../src/db/system-schema");
+  let structure: typeof import("../src/lib/system-structure");
+  let standaloneLib: typeof import("../src/lib/standalone-tasks");
+
+  let bitChallengeId: string;
+  let bitMediaId: string;
+  let secTaskId: string;
+  let headTaskId: string;
+
+  beforeAll(async () => {
+    ({ systemClient: client, systemDb: db } = await import("../src/db/system-db"));
+    schema = await import("../src/db/system-schema");
+    structure = await import("../src/lib/system-structure");
+    standaloneLib = await import("../src/lib/standalone-tasks");
+
+    await client.execute("PRAGMA foreign_keys = ON");
+    const files = readdirSync(migrationDir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
+    for (const file of files) {
+      const sqlText = readFileSync(new URL(file, migrationDir), "utf8");
+      for (const stmt of sqlText.split("--> statement-breakpoint")) {
+        const trimmed = stmt.trim();
+        if (trimmed) await client.execute(trimmed);
+      }
+    }
+
+    const now = new Date().toISOString();
+    await db.insert(schema.systemUsers).values(
+      [
+        { id: "sec", username: "sec", fullName: "دبیر" },
+        { id: "head", username: "head", fullName: "هد بیت" },
+        { id: "coord", username: "coord", fullName: "کوردینیتور" },
+        { id: "mentor", username: "mentor", fullName: "منتور" },
+        { id: "member", username: "member", fullName: "عضو بیت" },
+        { id: "plain", username: "plain", fullName: "عضو ساده" },
+      ].map((u) => ({ ...u, passwordHash: "x", isActive: true, createdAt: now }))
+    );
+
+    const { bootstrapAssociation } = await import("../src/db/system-bootstrap");
+    const assocId = await bootstrapAssociation({
+      secretaryId: "sec",
+      headIds: {
+        bitmedia: "sec",
+        bitchallenge: "head",
+        bitlearn: "sec",
+        bitroad: "sec",
+        bitalk: "sec",
+        zerobit: "sec",
+      },
+    });
+    const tree = await structure.getCircleTreeForUser("sec");
+    bitChallengeId = tree.find((c) => c.slug === "bitchallenge")!.id;
+    bitMediaId = tree.find((c) => c.slug === "bitmedia")!.id;
+
+    await structure.addCircleMember({ actorId: "sec", circleId: assocId, userId: "plain" });
+    await structure.addCircleMember({ actorId: "head", circleId: bitChallengeId, userId: "member" });
+
+    secTaskId = await standaloneLib.createStandaloneTask({
+      actorId: "sec",
+      bitId: null,
+      title: "به‌روزرسانی برندبوک انجمن",
+      assigneeId: "plain",
+    });
+    headTaskId = await standaloneLib.createStandaloneTask({
+      actorId: "head",
+      bitId: bitChallengeId,
+      title: "بررسی سرور داوری",
+      assigneeId: "member",
+    });
+  });
+
+  afterAll(async () => {
+    client.close();
+  });
+
+  it("enforces create, view, edit, assign, complete, and delete permissions across 6 roles", async () => {
+    // Non-secretary / non-head cannot create standalone tasks
+    for (const actor of ["coord", "mentor", "member", "plain"]) {
+      await expect(
+        standaloneLib.createStandaloneTask({ actorId: actor, bitId: bitChallengeId, title: "x" })
+      ).rejects.toThrow();
+    }
+
+    // Bit head cannot create in another bit
+    await expect(
+      standaloneLib.createStandaloneTask({ actorId: "head", bitId: bitMediaId, title: "x" })
+    ).rejects.toThrow();
+
+    // Visibility: sec sees 2, head sees 1, member sees 1 (own), plain sees 1 (own), coord/mentor see 0
+    expect(await standaloneLib.listStandaloneTasksForUser("sec")).toHaveLength(2);
+    expect(await standaloneLib.listStandaloneTasksForUser("head")).toHaveLength(1);
+    expect(await standaloneLib.listStandaloneTasksForUser("member")).toHaveLength(1);
+    expect(await standaloneLib.listStandaloneTasksForUser("plain")).toHaveLength(1);
+    expect(await standaloneLib.listStandaloneTasksForUser("coord")).toHaveLength(0);
+    expect(await standaloneLib.listStandaloneTasksForUser("mentor")).toHaveLength(0);
+
+    // Assignee can pause, resume, and complete own task, but cannot edit/delete
+    await standaloneLib.updateStandaloneTask({ actorId: "member", taskId: headTaskId, action: "pause" });
+    await standaloneLib.updateStandaloneTask({ actorId: "member", taskId: headTaskId, action: "resume" });
+    await expect(
+      standaloneLib.updateStandaloneTask({ actorId: "member", taskId: headTaskId, action: "edit", title: "y" })
+    ).rejects.toThrow();
+    await expect(standaloneLib.deleteStandaloneTask("member", headTaskId)).rejects.toThrow();
+    await standaloneLib.updateStandaloneTask({ actorId: "member", taskId: headTaskId, action: "complete" });
+
+    // Secretary can delete
+    await standaloneLib.deleteStandaloneTask("sec", secTaskId);
+    expect(await standaloneLib.listStandaloneTasksForUser("plain")).toHaveLength(0);
+  });
+});

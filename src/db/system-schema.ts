@@ -223,3 +223,31 @@ export const prerequisites=sqliteTable("prerequisites",{
  taskId:text("task_id").notNull().references(()=>eventTasks.id),
  requiresId:text("requires_id").notNull().references(()=>eventTasks.id)
 },t=>[uniqueIndex("unique_dependency").on(t.taskId,t.requiresId),check("no_self_dependency",sql`${t.taskId} != ${t.requiresId}`)])
+
+export const standaloneTasks = sqliteTable("standalone_tasks", {
+  id: text("id").primaryKey(),
+  bitId: text("bit_id").references(() => circles.id),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  assigneeId: text("assignee_id").references(() => systemUsers.id),
+  status: text("status", {
+    enum: ["in_progress", "paused", "completed", "cancelled", "unassigned"],
+  })
+    .notNull()
+    .default("in_progress"),
+  dueAt: text("due_at"),
+  createdById: text("created_by_id")
+    .notNull()
+    .references(() => systemUsers.id),
+  deletedAt: text("deleted_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+  completedAt: text("completed_at"),
+}, (table) => [
+  index("standalone_tasks_bit_idx").on(table.bitId),
+  index("standalone_tasks_assignee_idx").on(table.assigneeId),
+  check(
+    "standalone_tasks_assignee_status_ck",
+    sql`(${table.status} = 'unassigned' and ${table.assigneeId} is null) or (${table.status} != 'unassigned' and ${table.assigneeId} is not null)`
+  ),
+]);
