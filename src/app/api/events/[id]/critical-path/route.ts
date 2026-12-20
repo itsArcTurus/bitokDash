@@ -12,7 +12,7 @@ import {
   computeEventCriticalPath,
   type CriticalPathTaskInput,
 } from "@/lib/critical-path";
-import { getCircleChain, getCirclePermissions } from "@/lib/system-permissions";
+import { getCircleChain, getCirclePermissions, getVisibleCirclesForUser } from "@/lib/system-permissions";
 import { listTasksForUser } from "@/lib/system-tasks";
 
 const BIT_COLORS: Record<string, string> = {
@@ -38,7 +38,8 @@ export async function GET(
       getCircleChain(id),
     ]);
     if (!chain || !perms) return jsonErr("رویداد یافت نشد.", 404);
-    if (!perms.canView) {
+    const scope = (await getVisibleCirclesForUser(user.id)).find(e=>e.circle.id===id);
+    if (!perms.canView || (!perms.canManageCircle && !(scope?.isMember && scope.mentoredRoleIds.length))) {
       return jsonErr("مجوز مشاهده مسیر بحرانی این رویداد را ندارید.", 403);
     }
 
@@ -77,6 +78,7 @@ export async function GET(
             : t.status,
       priority: "normal",
       assigneeName: t.assigneeName,
+      durationDays: rawEdges.some(e=>!taskIdSet.has(e.requiresId)) ? null : t.durationDays,
       deadline: t.dueAt,
       createdAt: t.createdAt,
       isOverdue: Boolean(

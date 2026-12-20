@@ -1,3 +1,4 @@
+import { replacementMembers } from "@/lib/system-tasks";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb } from "@/db/system-db";
@@ -67,6 +68,7 @@ export async function GET(
     const userMap = new Map(usersRows.map((u) => [u.id, u.fullName]));
 
     return jsonOk({
+      candidates: manages ? await replacementMembers({...task, assigneeId:null}) : [],
       task: {
         ...task,
         assigneeName: task.assigneeId ? userMap.get(task.assigneeId) ?? null : null,

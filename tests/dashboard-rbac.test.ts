@@ -144,21 +144,22 @@ describe("Dashboard analytics 6-role classification & links", () => {
     client.close();
   });
 
-  it("gives Secretary and Head of Bit identical full dashboard access and charts", async () => {
+  it("keeps bit summaries but scopes dashboard details for heads", async () => {
     const secData = await dashboardLib.getDashboardDataForUser("d-sec");
     const headData = await dashboardLib.getDashboardDataForUser("d-head");
 
     expect(secData.roleView).toBe("secretary");
     expect(headData.roleView).toBe("head_of_bit");
 
-    expect(headData.kpis).toEqual(secData.kpis);
-    expect(headData.kpis.total).toBe(4);
+    expect(secData.kpis.total).toBe(4);
+    expect(headData.kpis.total).toBe(3);
     expect(headData.kpis.completed).toBe(1);
     expect(headData.bitNetwork?.nodes.length).toBe(6);
     expect(headData.bitHealth.length).toBe(6);
     expect(headData.events.map((e) => e.tagId).sort()).toEqual(
-      secData.events.map((e) => e.tagId).sort()
+      secData.events.map((e) => e.tagId).filter(id => id !== evMediaId).sort()
     );
+    expect(JSON.stringify(headData)).not.toContain("تسک رسانه");
     expect(headData.workload?.scope).toBe("association");
     expect(headData.powerBi.level0.length).toBe(secData.powerBi.level0.length);
 

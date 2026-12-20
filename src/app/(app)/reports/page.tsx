@@ -88,8 +88,8 @@ export default function ReportsPage() {
 
   const exportCsv = async () => {
     const [evRes, stRes] = await Promise.all([
-      fetch("/api/tasks", { cache: "no-store" }),
-      fetch("/api/standalone-tasks", { cache: "no-store" }),
+      fetch("/api/tasks?termId="+encodeURIComponent(selectedTermId??""), { cache: "no-store" }),
+      fetch("/api/standalone-tasks?termId="+encodeURIComponent(selectedTermId??""), { cache: "no-store" }),
     ]);
     const evRows = evRes.ok ? (await evRes.json()).tasks ?? [] : [];
     const stRows = stRes.ok ? (await stRes.json()).tasks ?? [] : [];

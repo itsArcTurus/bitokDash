@@ -196,7 +196,7 @@ export function TopPill({
 
           <span className="h-3.5 w-px bg-[var(--border-hairline)]" />
 
-          <NotificationPopover />
+          <NotificationPopover key={me?.user.id} />
         </div>
 
         {/* Left (RTL end): User Avatar Menu */}
@@ -232,7 +232,7 @@ export function TopPill({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 4, scale: 0.97 }}
                   transition={{ duration: 0.14 }}
-                  className="absolute left-0 top-full z-50 mt-2 w-72 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)] space-y-3"
+                  className="absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-3rem)] max-h-[75dvh] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-elevated)] space-y-3"
                 >
                   <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] pb-2.5">
                     <span
@@ -252,6 +252,12 @@ export function TopPill({
                     </div>
                   </div>
 
+                  {me.terms.length>0 && <label className="block text-xs md:hidden">دوره انجمن
+                    <select aria-label="انتخاب دوره انجمن" value={selectedTermId??""}
+                      onChange={e=>{setSelectedTermId(e.target.value);setProfileOpen(false)}}
+                      className="mt-1 h-9 w-full rounded-lg bg-[var(--bg-canvas)] px-2">
+                      {me.terms.map(t=><option key={t.id} value={t.id}>{t.name}{t.isActive?"":" (بسته)"}</option>)}
+                    </select></label>}
                   {me.demoSwitcherEnabled && (
                     <div className="space-y-1">
                       <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] px-1">

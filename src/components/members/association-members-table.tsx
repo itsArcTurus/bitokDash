@@ -83,30 +83,19 @@ export function AssociationMembersTable() {
     );
   }, [members, search]);
 
-  const updateRole = async (
-    userId: string,
-    associationRole: "secretary" | "core_member" | "member"
-  ) => {
+  const updateRole = async (userId:string, circleId:string) => {
+    const target = me?.circles.find(c=>c.id === circleId);
+    if (!target || target.ownerId === userId || !window.confirm(
+      "با این تغییر، مسئول فعلی «" + target.title + "» جایگزین می‌شود. ادامه می‌دهید؟")) return;
     setBusyId(userId);
     try {
-      const res = await fetch(`/api/members/${userId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ associationRole }),
+      const res = await fetch("/api/circles/"+encodeURIComponent(circleId)+"/owner",{
+        method:"POST", headers:{"Content-Type":"application/json"},body:JSON.stringify({nextOwnerId:userId})
       });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "تغییر نقش ناموفق بود.", "error");
-        return;
-      }
-      setMembers((prev) =>
-        prev.map((m) => (m.id === userId ? { ...m, associationRole } : m))
-      );
-      showToast("نقش عضو در انجمن به‌روزرسانی شد.", "success");
-      refreshMe();
-    } finally {
-      setBusyId(null);
-    }
+      if(!res.ok) return showToast((await res.json()).error || "تغییر مسئول انجام نشد.","error");
+      await Promise.all([loadMembers(),refreshMe()]);
+      showToast("مسئول جدید ثبت شد.","success");
+    } finally {setBusyId(null)}
   };
 
   const saveEditName = async (userId: string) => {
@@ -117,7 +106,7 @@ export function AssociationMembersTable() {
     }
     setBusyId(userId);
     try {
-      const res = await fetch(`/api/members/${userId}`, {
+      const res = await fetch(`/api/users/${userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fullName: trimmed }),
@@ -148,7 +137,7 @@ export function AssociationMembersTable() {
     }
     setBusyId(member.id);
     try {
-      const res = await fetch(`/api/members/${member.id}`, {
+      const res = await fetch(`/api/circles/${me?.association.id}/members/${member.id}`, {
         method: "DELETE",
       });
       const data = await res.json();
@@ -300,21 +289,13 @@ export function AssociationMembersTable() {
                           <select
                             aria-label={`نقش ${m.fullName}`}
                             disabled={isBusy}
-                            value={m.associationRole}
-                            onChange={(e) =>
-                              updateRole(
-                                m.id,
-                                e.target.value as
-                                  | "secretary"
-                                  | "core_member"
-                                  | "member"
-                              )
-                            }
+                            value=""
+                            onChange={e=>void updateRole(m.id,e.target.value)}
                             className="h-9 w-40 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)] outline-none focus:border-[var(--accent)] cursor-pointer disabled:opacity-50"
                           >
-                            <option value="secretary">دبیر انجمن</option>
-                            <option value="core_member">عضو حلقه اصلی</option>
-                            <option value="member">عضو عادی</option>
+                            <option value="" disabled>{m.associationRole==="secretary"?"دبیر انجمن":m.associationRole==="core_member"?"عضو حلقه اصلی":"عضو عادی"}</option>
+                            {me?.circles.filter(c=>(c.kind==="bit" || c.kind==="association") && c.ownerId!==m.id).map(c=>
+                              <option key={c.id} value={c.id}>{c.kind==="association"?"انتقال دبیری":"انتقال مسئولیت "+c.title}</option>)}
                           </select>
                         ) : (
                           <span className="inline-flex items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)]">

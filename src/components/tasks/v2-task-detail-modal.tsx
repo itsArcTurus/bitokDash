@@ -156,7 +156,7 @@ export function V2TaskDetailModal({
 
       const circleEntry = me?.circles.find((c) => c.id === loadedTask.eventId);
       setEventTitle(circleEntry?.title ?? "");
-      setEventStatus(circleEntry?.status ?? "active");
+      setEventStatus(circleEntry?.termId && circleEntry.termId !== me?.activeTerm?.id ? "completed" : circleEntry?.status ?? "completed");
       const managesCircle = Boolean(circleEntry?.permissions.canManageCircle);
       const managesRole = Boolean(
         loadedTask.roleId && circleEntry?.mentoredRoleIds.includes(loadedTask.roleId)
@@ -169,25 +169,13 @@ export function V2TaskDetailModal({
       }).catch(() => null);
       if (cRes?.ok) {
         const cd = await cRes.json();
-        const rawMembers: Array<{ userId: string; fullName: string; leftAt?: string | null }> =
-          Array.isArray(cd.members) ? cd.members : [];
-        const activeMembers = rawMembers
-          .filter((m) => !m.leftAt)
-          .map((m) => ({ userId: m.userId, fullName: m.fullName }));
-        if (cd.circle?.ownerId && !activeMembers.some((m) => m.userId === cd.circle.ownerId)) {
-          const ownerUser = me?.members.find((u) => u.id === cd.circle.ownerId);
-          activeMembers.unshift({
-            userId: cd.circle.ownerId,
-            fullName: ownerUser?.fullName ?? "مسئول رویداد",
-          });
-        }
-        setCircleMembers(activeMembers);
+        setCircleMembers((d.candidates ?? []).map((m: {id:string;name:string})=>({userId:m.id,fullName:m.name})));
         setCircleRoles(Array.isArray(cd.roles) ? cd.roles : []);
       }
     } finally {
       setLoading(false);
     }
-  }, [taskId, me?.circles, me?.members, showToast]);
+  }, [taskId, me?.circles, me?.activeTerm?.id, showToast]);
 
   useEffect(() => {
     if (taskId) {

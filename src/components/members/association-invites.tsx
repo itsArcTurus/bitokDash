@@ -21,7 +21,7 @@ function status(invite: Invite) {
 
 export function AssociationInvites({ isSecretary }: { isSecretary: boolean }) {
   const { showToast } = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [invites, setInvites] = useState<Invite[] | null>(null);
   const [created, setCreated] = useState<{ id: string; url: string } | null>(null);
   const [error, setError] = useState("");
@@ -82,16 +82,16 @@ export function AssociationInvites({ isSecretary }: { isSecretary: boolean }) {
   }
 
   return (
-    <section>
+    <section className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs [&_summary]:cursor-pointer [&_summary]:font-bold [&_button]:cursor-pointer [&_button]:rounded-lg [&_button]:bg-[var(--accent)] [&_button]:px-3 [&_button]:py-2 [&_button]:text-white [&_p]:my-3 [&_input]:rounded-lg [&_input]:bg-[var(--bg-canvas)] [&_input]:p-2">
       <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>
-          <span className="row"><Link2 size={18} /> دعوت به انجمن</span>
+          <span className="inline-flex items-center gap-2"><Link2 size={18} /> دعوت به انجمن</span>
         </summary>
         <p>هر لینک تا ۷ روز اعتبار دارد و یک نفر را به‌عنوان عضو انجمن اضافه می‌کند. لینک را پس از ساخت کپی کنید.</p>
         <button className="primary" disabled={pending} onClick={() => void change()}>ساخت لینک دعوت</button>
         {error && <p role="alert">{error}</p>}
         {created && (
-          <div className="row mt-3">
+          <div className="my-3 flex items-center gap-2">
             <input className="min-w-0 flex-1" aria-label="لینک ساخته‌شده" dir="ltr" readOnly value={created.url}
               onFocus={event => event.currentTarget.select()} />
             <button onClick={() => void copyLink()}><Copy size={16} /> کپی لینک</button>
@@ -102,7 +102,7 @@ export function AssociationInvites({ isSecretary }: { isSecretary: boolean }) {
             {invites.map(invite => {
               const label = status(invite);
               return (
-                <li className="line" key={invite.id}>
+                <li className="flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] py-2" key={invite.id}>
                   <span>{label}{isSecretary ? " · " + invite.creatorName : ""}</span>
                   <small>اعتبار تا {new Date(invite.expiresAt).toLocaleDateString("fa-IR")}</small>
                   {label === "فعال" && (

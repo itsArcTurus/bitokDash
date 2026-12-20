@@ -1,3 +1,4 @@
+import { assertWritableCircle, closePending } from "./period";
 import {systemTerms} from "@/db/system-schema";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
@@ -10,7 +11,7 @@ import {
   roleMembers,
   systemAudit,
   systemUsers,
-  taskAssignments,
+  taskAssignments, standaloneTasks,
 } from "@/db/system-schema";
 import {
   assertCirclePlacement,
@@ -37,7 +38,8 @@ async function assertActiveUser(userId: string) {
   return user;
 }
 
-async function requireCircleOwner(actorId: string, circleId: string) {
+async function requireCircleOwner(actorId: string, circleId: string, allowCompleted = false) {
+  await assertWritableCircle(circleId,allowCompleted);
   const permissions = await getCirclePermissions(actorId, circleId);
   if (!permissions?.canManageCircle) {
     throw new Error("مجوز مدیریت این Circle را ندارید.");
@@ -80,6 +82,7 @@ export async function createCircle(input: {
   const id = crypto.randomUUID();
   await systemDb.transaction(async (tx) => {
     const [term]=await tx.select().from(systemTerms).where(eq(systemTerms.isActive,true));
+    if (input.kind==="event" && !term && (await tx.select().from(systemTerms).limit(1)).length) throw Error("دوره فعالی وجود ندارد.");
     await tx.insert(circles).values({
       termId:input.kind==="event"?term?.id:parent.termId,
       id,
@@ -188,6 +191,7 @@ export async function replaceCircleOwner(input: {
     .from(circles)
     .where(eq(circles.id, input.circleId));
   if (!circle) throw new Error("Circle یافت نشد.");
+  await assertWritableCircle(circle.id);
   await requireCircleOwner(input.actorId, circle.parentId ?? circle.id);
   await assertActiveUser(input.nextOwnerId);
   assertOwnerReplacement(circle.ownerId, input.nextOwnerId);
@@ -251,7 +255,7 @@ export async function completeEvent(input: { actorId: string; circleId: string }
   if (circle.kind !== "event" && circle.kind !== "workgroup") {
     throw new Error("فقط ایونت‌ها و زیرحلقه‌های کاری قابلیت تکمیل دارند.");
   }
-  await requireCircleOwner(input.actorId, circle.id);
+  await requireCircleOwner(input.actorId, circle.id, true);
   if (circle.status === "archived") {
     throw new Error("ایونت آرشیوشده قابل بازگشت به حالت تکمیل‌شده نیست.");
   }
@@ -259,6 +263,8 @@ export async function completeEvent(input: { actorId: string; circleId: string }
 
   const now = timestamp();
   await systemDb.transaction(async (tx) => {
+    const ids = await tx.select({id:eventTasks.id}).from(eventTasks).where(eq(eventTasks.eventId,circle.id));
+    await closePending(tx,ids.map(t=>t.id),now);
     await tx
       .update(circles)
       .set({ status: "completed", completedAt: now })
@@ -286,11 +292,13 @@ export async function archiveEvent(input: { actorId: string; circleId: string })
   if (circle.kind !== "event" && circle.kind !== "workgroup") {
     throw new Error("دایره‌های ثابت انجمن قابل آرشیو نیستند.");
   }
-  await requireCircleOwner(input.actorId, circle.id);
+  await requireCircleOwner(input.actorId, circle.id, true);
   if (circle.status === "archived") return;
 
   const now = timestamp();
   await systemDb.transaction(async (tx) => {
+    const ids = await tx.select({id:eventTasks.id}).from(eventTasks).where(eq(eventTasks.eventId,circle.id));
+    await closePending(tx,ids.map(t=>t.id),now);
     await tx
       .update(circles)
       .set({
@@ -377,6 +385,7 @@ export async function removeCircleMember(input: {
     .where(eq(circles.id, input.circleId));
   if (!circle) throw new Error("Circle یافت نشد.");
 
+  await assertWritableCircle(circle.id);
   const perms = await getCirclePermissions(input.actorId, circle.id);
   if (!perms?.canManageMembers && input.actorId !== input.userId) {
     throw new Error("مجوز حذف یا ثبت خروج این عضو را ندارید.");
@@ -421,6 +430,16 @@ export async function removeCircleMember(input: {
   const leavingName = leavingUser?.fullName ?? input.userId;
 
   const result = await systemDb.transaction(async (tx) => {
+    if (circle.kind === "association") {
+      // Preserve audit history and existing references when membership ends.
+      await tx.update(systemUsers).set({isActive:false}).where(eq(systemUsers.id,input.userId));
+    }
+    if (circle.kind === "association" || circle.kind === "bit") {
+      await tx.update(standaloneTasks).set({assigneeId:null,status:"unassigned",updatedAt:now})
+        .where(and(eq(standaloneTasks.assigneeId,input.userId),isNull(standaloneTasks.deletedAt),
+          inArray(standaloneTasks.status,["in_progress","paused"]),
+          circle.kind==="bit" ? eq(standaloneTasks.bitId,circle.id) : undefined));
+    }
     await tx
       .update(circleMemberships)
       .set({ leftAt: now })
@@ -482,6 +501,7 @@ export async function removeCircleMember(input: {
 
     const notifyTargets = new Map<string, { circleId: string; titles: string[] }>();
 
+    await closePending(tx,activeTasks.map(t=>t.id),now);
     for (const task of activeTasks) {
       await tx
         .update(eventTasks)
@@ -664,6 +684,7 @@ export async function addRoleMember(input: {
     .from(circleRoles)
     .where(eq(circleRoles.id, input.roleId));
   if (!role) throw new Error("نقش یافت نشد.");
+  await assertWritableCircle(role.circleId);
   const permissions = await getCirclePermissions(input.actorId, role.circleId);
   if (!permissions?.canManageRole(role.id)) {
     throw new Error("مجوز مدیریت این نقش را ندارید.");
@@ -707,6 +728,7 @@ export async function removeRoleMember(input: {
     .from(circleRoles)
     .where(eq(circleRoles.id, input.roleId));
   if (!role) throw new Error("نقش یافت نشد.");
+  await assertWritableCircle(role.circleId);
   const permissions = await getCirclePermissions(input.actorId, role.circleId);
   if (!permissions?.canManageRole(role.id) && input.actorId !== input.userId) {
     throw new Error("مجوز مدیریت این نقش را ندارید.");

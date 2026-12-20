@@ -1,3 +1,5 @@
+import { assertWritableCircle, closePending } from "./period";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -5,7 +7,7 @@ import {
   circleRoles,
   circles,
   eventTasks,
-  roleMembers,
+  roleMembers, prerequisites,
   systemAudit,
   systemUsers,
   taskAssignments,
@@ -21,8 +23,18 @@ import { recordNotification } from "./system-notifications";
 
 const timestamp = () => new Date().toISOString();
 
+type TaskTx = Parameters<Parameters<typeof systemDb.transaction>[0]>[0];
+// A confirmed proposal may call several task services. Keep reads and writes
+// on the same connection without sharing the transaction across requests.
+const batch = new AsyncLocalStorage<TaskTx>();
+const taskDb = () => batch.getStore() ?? systemDb;
+export function taskTransaction<T>(work: (tx: TaskTx) => Promise<T>): Promise<T> {
+  const active = batch.getStore();
+  return active ? work(active) : systemDb.transaction(tx => batch.run(tx, () => work(tx)));
+}
+
 async function assertEventCircle(eventId: string) {
-  const [eventCircle] = await systemDb
+  const [eventCircle] = await taskDb()
     .select()
     .from(circles)
     .where(eq(circles.id, eventId));
@@ -31,17 +43,18 @@ async function assertEventCircle(eventId: string) {
     throw new Error("تسک فقط باید درون یک ایونت یا زیرحلقهٔ کاری تعریف شود.");
   }
   if(eventCircle.status!=="active") throw Error("ایونت بسته است.");
+  await assertWritableCircle(eventId, false, taskDb());
   return eventCircle;
 }
 
 async function assertActiveEventMember(userId: string, eventId: string) {
-  const [user] = await systemDb
+  const [user] = await taskDb()
     .select({ id: systemUsers.id, fullName: systemUsers.fullName })
     .from(systemUsers)
     .where(and(eq(systemUsers.id, userId), eq(systemUsers.isActive, true)));
   if (!user) throw new Error("کاربر فعال یافت نشد.");
 
-  const [membership] = await systemDb
+  const [membership] = await taskDb()
     .select({ id: circleMemberships.id })
     .from(circleMemberships)
     .where(
@@ -51,7 +64,7 @@ async function assertActiveEventMember(userId: string, eventId: string) {
         isNull(circleMemberships.leftAt)
       )
     );
-  const [eventCircle] = await systemDb
+  const [eventCircle] = await taskDb()
     .select({ ownerId: circles.ownerId })
     .from(circles)
     .where(eq(circles.id, eventId));
@@ -65,6 +78,7 @@ async function assertActiveEventMember(userId: string, eventId: string) {
 export async function createEventTask(input: {
   actorId: string;
   eventId: string;
+  prereqId?: string;
   parentTaskId?: string | null;
   roleId?: string | null;
   title: string;
@@ -90,7 +104,7 @@ export async function createEventTask(input: {
   }
 
   if (input.parentTaskId) {
-    const [parentTask] = await systemDb
+    const [parentTask] = await taskDb()
       .select({ id: eventTasks.id, eventId: eventTasks.eventId,deletedAt:eventTasks.deletedAt,roleId:eventTasks.roleId })
       .from(eventTasks)
       .where(eq(eventTasks.id, input.parentTaskId));
@@ -100,7 +114,7 @@ export async function createEventTask(input: {
   }
 
   if (input.roleId) {
-    const [role] = await systemDb
+    const [role] = await taskDb()
       .select({ id: circleRoles.id, circleId: circleRoles.circleId })
       .from(circleRoles)
       .where(eq(circleRoles.id, input.roleId));
@@ -112,6 +126,9 @@ export async function createEventTask(input: {
   const assigneeId = input.assigneeId ?? null;
   if (assigneeId) {
     await assertActiveEventMember(assigneeId, eventCircle.id);
+    if (!perms.canManageCircle && input.roleId &&
+      !(await replacementMembers({eventId: input.eventId, roleId: input.roleId, assigneeId:null})).some(m => m.id === assigneeId))
+      throw Error("مسئول باید عضو نقش تحت مدیریت شما باشد.");
   }
 
   const status = assigneeId ? "in_progress" : "unassigned";
@@ -119,7 +136,7 @@ export async function createEventTask(input: {
 
   const now = timestamp();
   const id = crypto.randomUUID();
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
     await tx.insert(eventTasks).values({
       id,
       eventId: eventCircle.id,
@@ -134,6 +151,12 @@ export async function createEventTask(input: {
       createdAt: now,
       updatedAt: now,
     });
+    if(input.prereqId){
+      const [dep] = await tx.select().from(eventTasks).where(eq(eventTasks.id,input.prereqId));
+      if(!perms.canManageCircle || !dep || dep.eventId!==input.eventId || dep.deletedAt || dep.status==="cancelled")
+        throw Error("پیش‌نیاز معتبر همین رویداد را انتخاب کنید.");
+      await tx.insert(prerequisites).values({taskId:id,requiresId:dep.id});
+    }
     if (assigneeId) {
       await tx.insert(taskAssignments).values({
         id: crypto.randomUUID(),
@@ -175,7 +198,7 @@ export async function updateEventTask(input: {
   dueAt?: string | null;
   roleId?: string | null;
 }) {
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
@@ -196,8 +219,11 @@ export async function updateEventTask(input: {
   const nextRoleId = input.roleId !== undefined ? input.roleId : task.roleId;
 
   if(!perms?.canManageCircle && nextRoleId!==task.roleId) throw Error("مجوز تغییر نقش ندارید.");
+  if (nextRoleId && nextRoleId !== task.roleId && task.assigneeId &&
+      !(await replacementMembers({...task, roleId:nextRoleId, assigneeId:null})).some(m=>m.id===task.assigneeId))
+    throw Error("ابتدا مسئول را از تسک خارج کنید یا به نقش جدید اضافه کنید.");
   if (nextRoleId) {
-    const [role] = await systemDb
+    const [role] = await taskDb()
       .select({ circleId: circleRoles.circleId })
       .from(circleRoles)
       .where(eq(circleRoles.id, nextRoleId));
@@ -207,7 +233,7 @@ export async function updateEventTask(input: {
   }
 
   const now = timestamp();
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
     await tx
       .update(eventTasks)
       .set({
@@ -237,7 +263,7 @@ export async function assignEventTask(input: {
   taskId: string;
   assigneeId: string | null;
 }) {
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
@@ -255,14 +281,16 @@ export async function assignEventTask(input: {
   if (!canAssign) throw new Error("مجوز تغییر مسئول این تسک را ندارید.");
 
   if (input.assigneeId) {
-    await assertActiveEventMember(input.assigneeId, task.eventId);
+    const eligible = await replacementMembers(task);
+    if (!eligible.some(m => m.id === input.assigneeId)) throw Error("مسئول جدید باید عضو فعال همین نقش و دایره باشد.");
   }
 
   const nextStatus = input.assigneeId ? "in_progress" : "unassigned";
   assertTaskStatus(nextStatus, input.assigneeId);
 
   const now = timestamp();
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
+    await closePending(tx,[task.id],now);
     if (task.assigneeId) {
       await tx
         .update(taskAssignments)
@@ -329,7 +357,7 @@ export async function assignEventTask(input: {
 }
 
 export async function completeEventTask(input: { actorId: string; taskId: string }) {
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
@@ -352,12 +380,13 @@ export async function completeEventTask(input: { actorId: string; taskId: string
   if (!canComplete) throw new Error("مجوز تکمیل این تسک را ندارید.");
 
   const now = timestamp();
-  const [eventCircle] = await systemDb
+  const [eventCircle] = await taskDb()
     .select({ ownerId: circles.ownerId, title: circles.title })
     .from(circles)
     .where(eq(circles.id, task.eventId));
 
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
+    await closePending(tx,[task.id],now);
     await tx
       .update(eventTasks)
       .set({ status: "completed", completedAt: now, updatedAt: now })
@@ -389,12 +418,13 @@ export async function completeEventTask(input: { actorId: string; taskId: string
  * Per §7.6: Only the responsible Owner (or role Mentor) can cancel a task.
  */
 export async function cancelEventTask(input: { actorId: string; taskId: string }) {
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
   if(!task||task.deletedAt) throw Error("تسک یافت نشد.");
   await assertEventCircle(task.eventId);
+  if (task.status === "completed") throw Error("تسک تکمیل‌شده قابل لغو نیست.");
   if (task.status === "cancelled") return;
   if (task.status === "unassigned" || !task.assigneeId) {
     throw new Error("قید SQL اجازهٔ لغو تسک بدون مسئول را مستقیماً نمی‌دهد؛ برای ثبت وضعیت لغو، ابتدا مسئول را مشخص یا نگه‌داری کنید.");
@@ -406,7 +436,8 @@ export async function cancelEventTask(input: { actorId: string; taskId: string }
   }
 
   const now = timestamp();
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
+    await closePending(tx,[task.id],now);
     await tx
       .update(eventTasks)
       .set({ status: "cancelled", updatedAt: now })
@@ -435,7 +466,7 @@ export async function cancelEventTask(input: { actorId: string; taskId: string }
 }
 
 export async function resumeEventTask(input: { actorId: string; taskId: string }) {
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
@@ -453,7 +484,7 @@ export async function resumeEventTask(input: { actorId: string; taskId: string }
   if (!canResume) throw new Error("مجوز ازسرگیری این تسک را ندارید.");
 
   const now = timestamp();
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
     await tx
       .update(eventTasks)
       .set({ status: "in_progress", updatedAt: now })
@@ -485,7 +516,7 @@ export async function submitTaskRequest(input: {
   const reason = input.reason.trim();
   if (!reason) throw new Error("دلیل درخواست الزامی است.");
 
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, input.taskId));
@@ -498,7 +529,7 @@ export async function submitTaskRequest(input: {
     throw new Error("برای تسک تکمیل‌شده، لغوشده یا بدون مسئول نمی‌توان درخواست ثبت کرد.");
   }
 
-  const [existingPending] = await systemDb
+  const [existingPending] = await taskDb()
     .select({ id: taskRequests.id })
     .from(taskRequests)
     .where(and(eq(taskRequests.taskId, task.id), eq(taskRequests.status, "pending")));
@@ -515,7 +546,7 @@ export async function submitTaskRequest(input: {
   const id = crypto.randomUUID();
   const kindLabel = input.kind === "pause" ? "وقفه" : "انصراف";
 
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
     await tx.insert(taskRequests).values({
       id,
       taskId: task.id,
@@ -553,13 +584,13 @@ export async function submitTaskRequest(input: {
 export async function replacementMembers(task: {
   eventId: string; roleId: string | null; assigneeId: string | null;
 }) {
-  const members = await systemDb.selectDistinct({ id: systemUsers.id, name: systemUsers.fullName })
+  const members = await taskDb().selectDistinct({ id: systemUsers.id, name: systemUsers.fullName })
     .from(circleMemberships)
     .innerJoin(systemUsers, eq(systemUsers.id, circleMemberships.userId))
     .where(and(
       eq(circleMemberships.circleId, task.eventId), isNull(circleMemberships.leftAt),
       eq(systemUsers.isActive, true),
-      task.roleId ? inArray(systemUsers.id, systemDb.select({ id: roleMembers.userId })
+      task.roleId ? inArray(systemUsers.id, taskDb().select({ id: roleMembers.userId })
         .from(roleMembers).where(and(eq(roleMembers.roleId, task.roleId), isNull(roleMembers.leftAt)))) : undefined
     ));
   return members.filter(m => m.id !== task.assigneeId);
@@ -572,7 +603,7 @@ export async function resolveTaskRequest(input: {
   decisionNote?: string;
   newAssigneeId?: string;
 }) {
-  const [reqRow] = await systemDb
+  const [reqRow] = await taskDb()
     .select()
     .from(taskRequests)
     .where(eq(taskRequests.id, input.requestId));
@@ -581,7 +612,7 @@ export async function resolveTaskRequest(input: {
     throw new Error("این درخواست قبلاً تعیین تکلیف شده است.");
   }
 
-  const [task] = await systemDb
+  const [task] = await taskDb()
     .select()
     .from(eventTasks)
     .where(eq(eventTasks.id, reqRow.taskId));
@@ -604,7 +635,7 @@ export async function resolveTaskRequest(input: {
   const now = timestamp();
   const note = input.decisionNote?.trim() || null;
 
-  await systemDb.transaction(async (tx) => {
+  await taskTransaction(async (tx) => {
     const [claimed] = await tx
       .update(taskRequests)
       .set({
@@ -713,11 +744,11 @@ export async function resolveTaskRequest(input: {
 
 export async function listTasksForUser(
   actorId: string,
-  filters?: { eventId?: string; scope?: "mine" | "managed" | "all"; status?: string }
+  filters?: { termId?: string; eventId?: string; scope?: "mine" | "managed" | "all"; status?: string }
 ) {
   const visibleCircles = await getVisibleCirclesForUser(actorId);
   const viewableIds = visibleCircles
-    .filter((c) => c.permissions.canView)
+    .filter((c) => c.permissions.canView && (!filters?.termId || c.circle.termId === filters.termId))
     .map((c) => c.circle.id);
 
   if (filters?.eventId) {

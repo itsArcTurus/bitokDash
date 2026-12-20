@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { CriticalPathGraph } from "@/components/events/critical-path-graph";
+import { KanbanBoard } from "@/components/tasks/kanban-board";
 import { TaskTable, type V2TaskTableMeta } from "@/components/tasks/task-table";
 import { TaskDetailDrawer } from "@/components/tasks/task-detail-drawer";
 import { Badge } from "@/components/ui/badge";
@@ -166,6 +167,8 @@ export default function EventDetailPage() {
   const [circles, setCircles] = useState<CircleSummary[]>([]);
   const [eventCircle, setEventCircle] = useState<CircleSummary | null>(null);
   const [rawTasks, setRawTasks] = useState<RawEventTask[]>([]);
+  const [incomplete,setIncomplete] = useState(true);
+  const [board,setBoard] = useState(false);
   const [edges, setEdges] = useState<PlanningEdge[]>([]);
   const [removedTasks, setRemovedTasks] = useState<RawEventTask[]>([]);
   const [members, setMembers] = useState<CircleMemberRow[]>([]);
@@ -200,14 +203,22 @@ export default function EventDetailPage() {
   const [editOwnerId, setEditOwnerId] = useState("");
 
   const loadData = useCallback(async () => {
-    if (!eventId) return;
+    if (!eventId || !me) return;
+    const scope = me.circles.find(c=>c.id===eventId);
+    if (!scope?.permissions.canView) {
+      setNotFoundError("دسترسی به این رویداد ندارید.");
+      setEventCircle(null);
+      setLoading(false);
+      return;
+    }
+    const mayPlan = scope.permissions.canManageCircle || scope.mentoredRoleIds.length > 0;
     try {
       const [circlesRes, detailRes, tasksRes, planRes, removedRes, collabRes, reqRes] =
         await Promise.all([
           fetch("/api/circles", { cache: "no-store" }),
           fetch(`/api/circles/${encodeURIComponent(eventId)}`, { cache: "no-store" }),
           fetch(`/api/tasks?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" }),
-          fetch(`/api/planning?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" }),
+          mayPlan ? fetch(`/api/planning?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" }) : null,
           fetch("/api/planning", { cache: "no-store" }),
           fetch(`/api/collaborations?circleId=${encodeURIComponent(eventId)}`, {
             cache: "no-store",
@@ -284,10 +295,12 @@ export default function EventDetailPage() {
         const td = await tasksRes.json();
         setRawTasks(td.tasks ?? []);
       }
-      if (planRes.ok) {
+      if (planRes?.ok) {
         const pd = await planRes.json();
+        setIncomplete(Boolean(pd.incomplete));
         setEdges(pd.edges ?? []);
       } else {
+        setIncomplete(true);
         setEdges([]);
       }
       if (removedRes.ok) {
@@ -313,10 +326,11 @@ export default function EventDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [eventId, me?.circles, me?.members]);
+  }, [eventId, me]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    setBoard(new URLSearchParams(window.location.search).get("view")==="board");
     const taskParam = new URLSearchParams(window.location.search).get("task");
     if (taskParam) {
       setFocusedTaskId(taskParam);
@@ -339,7 +353,7 @@ export default function EventDetailPage() {
     [meCircle?.mentoredRoleIds]
   );
 
-  const isEventActive = eventCircle?.status === "active";
+  const isEventActive = eventCircle?.status === "active" && (!eventCircle.termId || eventCircle.termId === me?.activeTerm?.id);
   const canManageCircle = Boolean(
     meCircle?.permissions.canManageCircle ?? eventCircle?.permissions.canManageCircle
   );
@@ -390,6 +404,7 @@ export default function EventDetailPage() {
         status: cpStatus,
         priority: "normal",
         assigneeName: t.assigneeName,
+        durationDays: incomplete ? null : t.durationDays,
         deadline: t.dueAt,
         createdAt: t.createdAt,
         isOverdue: rel.isOverdue && t.status !== "completed" && t.status !== "cancelled",
@@ -412,7 +427,7 @@ export default function EventDetailPage() {
       analysis: computed,
       archifyWorkflow: buildArchifyWorkflowJson(computed),
     };
-  }, [eventCircle, parentCircle, rawTasks, edges]);
+  }, [eventCircle, parentCircle, rawTasks, edges, incomplete]);
 
   const rawById = useMemo(
     () => new Map(rawTasks.map((t) => [t.id, t])),
@@ -432,7 +447,8 @@ export default function EventDetailPage() {
         roleTitle: t.roleTitle ?? null,
         isLocked: !isEventActive,
       };
-      eligible[t.id] = membersOpts;
+      eligible[t.id] = t.roleId ? membersOpts.filter(m =>
+        roles.find(r => r.id === t.roleId)?.members?.some(rm => rm.userId === m.id)) : membersOpts;
       return normalizeLegacyTask(
         {
           ...t,
@@ -443,7 +459,7 @@ export default function EventDetailPage() {
       );
     });
     return { hydratedTasks: list, v2MetaById: meta, eligibleMembersByTaskId: eligible };
-  }, [rawTasks, members, pendingRequestTaskIds, isEventActive, parentCircle, eventCircle?.id, selectedTermId]);
+  }, [rawTasks, roles, members, pendingRequestTaskIds, isEventActive, parentCircle, eventCircle?.id, selectedTermId]);
 
   const canManageTask = useCallback(
     (task: HydratedTask) => {
@@ -464,19 +480,23 @@ export default function EventDetailPage() {
     [isEventActive, rawById, canManageTask, me?.user.id]
   );
 
-  const updateDependencies = async (taskId: string, nextRequires: string[]) => {
+  const updateDependencies = async (taskId: string, nextRequires: string[], days?: number, deadline?: string) => {
     const rt = rawById.get(taskId);
     if (!rt) return;
-    const dueIso = rt.dueAt
-      ? new Date(rt.dueAt).toISOString()
-      : new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const due = deadline || rt.dueAt;
+    const durationDays = days ?? rt.durationDays;
+    if (!durationDays || !due || !Number.isFinite(Date.parse(due))) {
+      showToast("ابتدا مدت و موعد تسک را ثبت کنید.", "error");
+      return;
+    }
+    const dueIso = new Date(due).toISOString();
     const res = await fetch("/api/planning", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "plan",
         id: taskId,
-        durationDays: Math.max(1, rt.durationDays ?? 2),
+        durationDays,
         dueAt: dueIso,
         requires: nextRequires,
       }),
@@ -902,15 +922,18 @@ export default function EventDetailPage() {
               </Button>
             </>
           )}
-          <Link href={`/tasks?tagId=${eventCircle.id}`}>
-            <Button size="sm" variant="outline">
-              <ListChecks className="h-3.5 w-3.5" />
-              <span>بورد تسک‌ها</span>
-            </Button>
-          </Link>
+          <Button size="sm" variant="outline" onClick={()=>{
+            setBoard(!board);
+            document.getElementById("event-tasks")?.scrollIntoView({block:"start"});
+          }}>
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>{board?"جدول تسک‌ها":"بورد تسک‌ها"}</span>
+          </Button>
         </div>
       </nav>
 
+      {canManageCircle && eventCircle?.status==="completed" && (!eventCircle.termId || me?.activeTerm?.id===eventCircle.termId) &&
+        <Button size="sm" onClick={()=>void handleLifecycle("archive")}>آرشیو رویداد</Button>}
       {/* Hero Health Card */}
       {editOpen && canManageCircle && isEventActive && (
         <form
@@ -1091,7 +1114,7 @@ export default function EventDetailPage() {
               />
               <select
                 value={taskRoleId}
-                onChange={(e) => setTaskRoleId(e.target.value)}
+                onChange={(e) => {setTaskRoleId(e.target.value); setTaskAssigneeId("");}}
                 className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
               >
                 {canManageCircle && <option value="">بدون نقش کاری</option>}
@@ -1107,7 +1130,7 @@ export default function EventDetailPage() {
                 className="h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
               >
                 <option value="">مسئول: بدون مسئول</option>
-                {members.map((m) => (
+                {members.filter(m => !taskRoleId || roles.find(r=>r.id===taskRoleId)?.members?.some(rm=>rm.userId===m.userId)).map((m) => (
                   <option key={m.userId} value={m.userId}>
                     {m.fullName}
                   </option>
@@ -1133,8 +1156,18 @@ export default function EventDetailPage() {
             هنوز تسکی برای این رویداد ثبت نشده است.
           </p>
         ) : (
-          <div className="space-y-3">
-            <TaskTable
+          <div id="event-tasks" className="space-y-3 scroll-mt-24">
+            {board ? <KanbanBoard tasks={hydratedTasks}
+              v2Columns={(Object.keys(V2_STATUS_META) as V2Status[]).map((id,i)=>({
+                id,title:V2_STATUS_META[id].label,dotColor:["#5272ef","#d97706","#0d9488","#64748b","#dc2626"][i],
+                items:hydratedTasks.filter(t=>rawById.get(t.id)?.status===id)
+              }))}
+              canDragTaskOverride={canCompleteTask}
+              onSelectTask={setFocusedTaskId}
+              onDropV2Status={(t,status)=>{if(status==="completed" && canCompleteTask(t)) void handleToggleComplete(t);else setFocusedTaskId(t.id)}}
+              onDropTransition={()=>{}}
+              onQuickComplete={t=>{if(canCompleteTask(t)) void handleToggleComplete(t);else setFocusedTaskId(t.id)}} />
+            : <TaskTable
               tasks={hydratedTasks}
               v2MetaById={v2MetaById}
               canManageTask={canManageTask}
@@ -1143,7 +1176,7 @@ export default function EventDetailPage() {
               onSelectTask={(id) => setFocusedTaskId(id)}
               onToggleComplete={handleToggleComplete}
               onInlineAssign={handleInlineAssign}
-            />
+            />}
 
             {canManageCircle && isEventActive && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -1451,7 +1484,23 @@ export default function EventDetailPage() {
       )}
 
       {/* Critical Path Graph */}
-      <CriticalPathGraph
+      {canManageCircle && isEventActive && (
+        <details className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs">
+          <summary className="cursor-pointer font-bold">زمان‌بندی و پیش‌نیازهای تسک‌ها</summary>
+          {rawTasks.filter(t=>t.status!=="cancelled").map(t=>(
+            <form key={t.id+t.updatedAt} className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-3"
+              onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);
+                void updateDependencies(t.id,f.getAll("requires").map(String),Number(f.get("days")),t.dueAt??undefined)}}>
+              <button type="button" className="text-[var(--accent)]" onClick={()=>setFocusedTaskId(t.id)}>{t.title} · {t.dueAt ? formatRelativeJalali(t.dueAt).label : "ثبت موعد"}</button>
+              <label>مدت (روز) <input name="days" required min={1} max={3650} type="number" defaultValue={t.durationDays??""} className="h-9 w-20 rounded-lg bg-[var(--bg-canvas)] px-2"/></label>
+              <details><summary className="cursor-pointer">پیش‌نیازها</summary>
+                {rawTasks.filter(a=>a.id!==t.id && a.status!=="cancelled").map(a=>
+                  <label key={a.id} className="block p-1"><input type="checkbox" name="requires" value={a.id} defaultChecked={edges.some(e=>e.taskId===t.id && e.requiresId===a.id)}/> {a.title}</label>)}
+              </details>
+              <Button size="sm" type="submit" disabled={!t.dueAt}>ذخیره</Button>
+            </form>))}
+        </details>)}
+      {(canManageCircle || mentoredRoleIds.length > 0) && (analysis.criticalPathIds.length ? <CriticalPathGraph
         analysis={analysis}
         archifyWorkflow={archifyWorkflow}
         onOpenTask={setFocusedTaskId}
@@ -1468,7 +1517,7 @@ export default function EventDetailPage() {
         }))}
         onAddDependency={handleAddDependencyDirect}
         onRemoveDependency={handleRemoveDependency}
-      />
+      /> : <p className="text-xs text-[var(--ink-muted)]">برای نمایش مسیر بحرانی، مدت، موعد و پیش‌نیازهای معتبر در محدودهٔ دسترسی شما لازم است.</p>)}
 
       <TaskDetailDrawer
         taskId={focusedTaskId}

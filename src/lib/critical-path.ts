@@ -10,6 +10,7 @@ export interface CriticalPathTaskInput {
   status: TaskStatus;
   priority: TaskPriority;
   assigneeName: string | null;
+  durationDays?: number | null;
   deadline: string | null;
   createdAt: string;
   isOverdue: boolean;
@@ -94,6 +95,7 @@ const PRIORITY_DURATION: Record<TaskPriority, number> = {
 };
 
 function computeTaskDuration(task: CriticalPathTaskInput): number {
+  if (task.durationDays !== undefined) return task.durationDays ?? 0;
   if (task.status === "completed") return 1;
   let weight = PRIORITY_DURATION[task.priority] ?? 3;
   if (task.status === "blocked") weight += 3;
@@ -288,7 +290,10 @@ export function computeEventCriticalPath(input: {
 
   // Extract single primary Critical Path chain from a terminal zero-slack node back to root
   const criticalPathIds: string[] = [];
-  if (topoOrder.length > 0) {
+  const ready = !activeTasks.some(t => t.durationDays !== undefined) ||
+    (!hasCycle && safeEdges.length > 0 && activeTasks.every(t => t.durationDays && t.durationDays > 0 &&
+      t.deadline && Number.isFinite(Date.parse(t.deadline))));
+  if (ready && topoOrder.length > 0) {
     const terminalCandidates = topoOrder.filter(
       (id) => (efMap.get(id) ?? 0) === projectDuration && (slackMap.get(id) ?? 0) === 0
     );
@@ -474,7 +479,7 @@ export function computeEventCriticalPath(input: {
     nodes,
     edges,
     criticalPathIds,
-    totalCriticalDays: projectDuration,
+    totalCriticalDays: ready ? projectDuration : 0,
     hasCycle,
     progress,
     healthScore,

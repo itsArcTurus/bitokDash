@@ -99,7 +99,7 @@ export function CommandPalette({
   onOpenAskAi?: (initialMessage?: string) => void;
 }) {
   const router = useRouter();
-  const { me, switchAssociation } = useApp();
+  const { me, switchAssociation, selectedTermId } = useApp();
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
 
@@ -115,7 +115,6 @@ export function CommandPalette({
   const [newTitle, setNewTitle] = useState("");
   const [newBitId, setNewBitId] = useState("");
   const [newTagId, setNewTagId] = useState("");
-  const [newPriority, setNewPriority] = useState<"low" | "normal" | "high">("normal");
   const [newAssigneeId, setNewAssigneeId] = useState("");
   const [newDeadline, setNewDeadline] = useState<string | null>(null);
   const [newPrereqId, setNewPrereqId] = useState("");
@@ -134,7 +133,7 @@ export function CommandPalette({
       .filter(
         (c) =>
           (c.kind === "event" || c.kind === "workgroup") &&
-          c.status === "active" &&
+          c.status === "active" && (!c.termId || c.termId===me.activeTerm?.id) &&
           c.permissions.canManageCircle
       )
       .map((c) => ({ id: c.id, name: c.title }));
@@ -142,7 +141,7 @@ export function CommandPalette({
 
   const canCreateEventTask = manageableEvents.length > 0;
   const canCreateStandalone = Boolean(me?.permissions.canManageStandaloneTasks);
-  const canCreate = canCreateEventTask || canCreateStandalone;
+  const canCreate = (canCreateEventTask || canCreateStandalone) && (!me?.terms.length || selectedTermId===me.activeTerm?.id);
   const canUseAi = Boolean(me?.permissions.canUseAi);
   const canViewTrash = Boolean(me?.permissions.canViewTrash);
 
@@ -153,7 +152,6 @@ export function CommandPalette({
     setMode("command");
     setNewTitle("");
     setNewTagId(manageableEvents[0]?.id ?? "");
-    setNewPriority("normal");
     setNewAssigneeId("");
     setNewDeadline(null);
     setNewPrereqId("");
@@ -199,6 +197,7 @@ export function CommandPalette({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               title,
+              prereqId:opts.prereqId || undefined,
               assigneeId: opts.assigneeId || null,
               dueAt: opts.deadline ?? null,
             }),
@@ -375,7 +374,6 @@ export function CommandPalette({
         // Default: create_task
         setNewTitle(result.data?.title || trimmed);
         setNewBitId(result.data?.bitId || creatableBits[0]?.id || "");
-        setNewPriority(result.data?.priority || "normal");
         setNewAssigneeId(result.data?.assigneeId || "");
         setMode("quick-task");
         if (missing.length > 0) {
@@ -797,7 +795,6 @@ export function CommandPalette({
                     title: newTitle,
                     bitId: newBitId,
                     tagId: newTagId,
-                    priority: newPriority,
                     assigneeId: newAssigneeId || null,
                     deadline: newDeadline,
                     prereqId: newPrereqId,
@@ -840,7 +837,7 @@ export function CommandPalette({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
-                    aria-label="انتخاب بیت"
+                    aria-label="انتخاب بیت" disabled={!!newTagId}
                     value={newBitId}
                     onChange={(e) => setNewBitId(e.target.value)}
                     className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
@@ -886,18 +883,7 @@ export function CommandPalette({
                   </select>
 
                   <div className="flex items-center gap-2">
-                    <select
-                      aria-label="اولویت"
-                      value={newPriority}
-                      onChange={(e) =>
-                        setNewPriority(e.target.value as "low" | "normal" | "high")
-                      }
-                      className="h-9 flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
-                    >
-                      <option value="normal">اولویت: عادی</option>
-                      <option value="high">اولویت: فوری</option>
-                      <option value="low">اولویت: کم</option>
-                    </select>
+
 
                     <JalaliDatePicker
                       value={newDeadline}
@@ -908,15 +894,15 @@ export function CommandPalette({
                 </div>
 
                 <div>
-                  <SearchableTaskSelect
+                  {newTagId && <SearchableTaskSelect
                     ariaLabel="پیش‌نیاز تسک"
                     placeholder="پیش‌نیاز (اختیاری): جستجو و انتخاب تسک..."
                     value={newPrereqId}
                     onChange={setNewPrereqId}
                     tasks={tasks
-                      .filter((t) => !newTagId || t.eventId === newTagId)
+                      .filter((t) => t.eventId === newTagId && t.status !== "cancelled")
                       .map((t) => ({ id: t.id, title: t.title, bitName: t.eventTitle ?? t.bitName ?? "" }))}
-                  />
+                  />}
                 </div>
 
                 <div className="flex items-center justify-end pt-1">

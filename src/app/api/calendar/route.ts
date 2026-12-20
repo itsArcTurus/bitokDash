@@ -22,8 +22,8 @@ export async function GET(req: Request) {
     const toDate = to ? new Date(to) : null;
 
     const [meetingsList, tasksList] = await Promise.all([
-      listMeetingsForUser(user.id, { from, to, circleId }),
-      listTasksForUser(user.id, { eventId: circleId }),
+      listMeetingsForUser(user.id, { from, to, circleId,termId:searchParams.get("termId")||undefined }),
+      listTasksForUser(user.id, { eventId: circleId, termId:searchParams.get("termId")||undefined }),
     ]);
 
     const taskEvents = tasksList

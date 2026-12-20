@@ -93,6 +93,7 @@ function formatTimeFa(iso: string): string {
 function MeetingsPageInner() {
   const searchParams = useSearchParams();
   const { me, selectedTermId } = useApp();
+  const canCreateMeeting=me?.permissions.canCreateAnyMeeting && (!me.terms.length || selectedTermId===me.activeTerm?.id);
   const { showToast } = useToast();
 
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
@@ -111,10 +112,10 @@ function MeetingsPageInner() {
 
   // Open modal automatically when ?new=1 and user has permission
   useEffect(() => {
-    if (searchParams.get("new") === "1" && me?.permissions.canCreateAnyMeeting) {
+    if (searchParams.get("new") === "1" && canCreateMeeting) {
       setCreateOpen(true);
     }
-  }, [searchParams, me?.permissions.canCreateAnyMeeting]);
+  }, [searchParams, canCreateMeeting]);
 
   const loadData = useCallback(async () => {
     if (!selectedTermId) return;
@@ -489,7 +490,7 @@ function MeetingsPageInner() {
             </button>
           </div>
 
-          {me?.permissions.canCreateAnyMeeting && (
+          {canCreateMeeting && (
             <Button size="md" onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" strokeWidth={1.75} />
               <span>تنظیم جلسه جدید</span>
@@ -522,7 +523,7 @@ function MeetingsPageInner() {
           title="هنوز جلسه‌ای در این دوره ثبت نشده است"
           description="جلسات عمومی انجمن، جلسات بیت‌ها و جلسات هماهنگی رویدادها در این بخش نمایش داده می‌شوند."
           action={
-            me?.permissions.canCreateAnyMeeting ? (
+            canCreateMeeting ? (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>تنظیم جلسه جدید</span>

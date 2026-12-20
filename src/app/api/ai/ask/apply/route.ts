@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { systemDb } from "@/db/system-db";
+import { taskTransaction } from "@/lib/system-tasks";
 import { eventTasks } from "@/db/system-schema";
 import {
   getCurrentSystemUser,
@@ -92,10 +92,10 @@ export async function POST(req: Request) {
       error?: string;
     }> = [];
 
-    for (const action of parsed.data.actions) {
-      try {
+    await taskTransaction(async tx => {
+      for (const action of parsed.data.actions) {
         if (action.type === "create_subtasks") {
-          const [parent] = await systemDb
+          const [parent] = await tx
             .select({
               id: eventTasks.id,
               eventId: eventTasks.eventId,
@@ -174,16 +174,8 @@ export async function POST(req: Request) {
           });
           results.push({ id: action.id, type: action.type, ok: true });
         }
-      } catch (actionErr) {
-        results.push({
-          id: action.id,
-          type: action.type,
-          ok: false,
-          error:
-            actionErr instanceof Error ? actionErr.message : "اجرای اقدام ناموفق بود.",
-        });
       }
-    }
+    });
 
     const appliedCount = results.filter((r) => r.ok).length;
     return jsonOk({ appliedCount, results });

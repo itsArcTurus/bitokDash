@@ -162,7 +162,7 @@ export default function EventsDirectoryPage() {
       .filter((c) => {
         if (!selectedTermId) return true;
         if (selectedTermId === "legacy") return !c.termId;
-        return c.termId === selectedTermId || !c.termId;
+        return c.termId === selectedTermId;
       })
       .filter((c) => {
         if (statusFilter === "active") return c.status === "active";
@@ -224,7 +224,7 @@ export default function EventsDirectoryPage() {
           </p>
         </div>
 
-        {creatableParents.length > 0 && (
+        {creatableParents.length > 0 && (!me?.terms.length || selectedTermId === me.activeTerm?.id) && (
           <Button size="sm" onClick={() => setModalOpen(true)}>
             <CalendarPlus className="h-3.5 w-3.5" />
             <span>+ رویداد جدید</span>
@@ -384,7 +384,7 @@ export default function EventsDirectoryPage() {
                         <span>مدیریت و مسیر بحرانی</span>
                       </Button>
                     </Link>
-                    <Link href={`/tasks?tagId=${ev.id}`}>
+                    <Link href={`/events/${ev.id}?view=board#event-tasks`}>
                       <Button size="sm" variant="outline" className="h-8 text-[11px]">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>بورد تسک‌ها</span>

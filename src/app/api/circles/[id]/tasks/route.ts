@@ -8,6 +8,7 @@ import {
 import { createEventTask, listTasksForUser } from "@/lib/system-tasks";
 
 const CreateEventTaskSchema = z.object({
+  prereqId:z.string().min(1).optional(),
   parentTaskId: z.string().min(1).nullable().optional(),
   roleId: z.string().min(1).nullable().optional(),
   title: z.string().trim().min(1).max(160),

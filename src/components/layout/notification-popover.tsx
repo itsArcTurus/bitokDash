@@ -9,7 +9,7 @@ import { formatRelativeJalali } from "@/lib/jalali";
 interface NotificationItem {
   id: string;
   type: string;
-  taskId: string | null;
+  href: string;
   title: string;
   body: string;
   isRead: boolean;
@@ -73,7 +73,7 @@ export function NotificationPopover() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 4, scale: 0.97 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-0 top-full z-50 mt-2 w-80 sm:w-96 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xl overflow-hidden"
+              className="absolute -left-14 sm:left-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-4rem))] sm:w-96 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xl overflow-hidden"
             >
               <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
                 <span className="text-xs font-bold text-[var(--ink-primary)]">
@@ -100,13 +100,7 @@ export function NotificationPopover() {
                   items.map((n) => (
                     <Link
                       key={n.id}
-                      href={
-                        n.type === "meeting"
-                          ? "/meetings"
-                          : n.taskId
-                            ? `/tasks?focus=${n.taskId}`
-                            : "/tasks"
-                      }
+                      href={n.href}
                       onClick={() => setOpen(false)}
                       className={`block px-4 py-3 hover:bg-[var(--bg-hover)] transition-colors ${
                         !n.isRead ? "bg-[var(--accent-soft)]" : ""

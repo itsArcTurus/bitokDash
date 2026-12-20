@@ -24,7 +24,7 @@ export async function GET(req: Request) {
 
   try {
     const deletedOnly = new URL(req.url).searchParams.get("deleted") === "true";
-    const tasks = await listStandaloneTasksForUser(user.id, { deletedOnly });
+    const tasks = await listStandaloneTasksForUser(user.id, { deletedOnly, termId:new URL(req.url).searchParams.get("termId") });
     return jsonOk({ tasks });
   } catch (err) {
     return handleRouteError(err, "خطا در دریافت تسک‌های تکی.");

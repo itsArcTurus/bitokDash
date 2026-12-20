@@ -1,3 +1,5 @@
+import { systemTerms } from "@/db/system-schema";
+import { withinPeriod, assertWritableCircle } from "./period";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -28,7 +30,7 @@ export type MeetingAudienceType =
 
 export async function listMeetingsForUser(
   actorId: string,
-  filters?: { from?: string; to?: string; circleId?: string }
+  filters?: { termId?: string; from?: string; to?: string; circleId?: string }
 ) {
   const fromDate = filters?.from ? new Date(filters.from) : null;
   const toDate = filters?.to ? new Date(filters.to) : null;
@@ -41,7 +43,12 @@ export async function listMeetingsForUser(
     getVisibleCirclesForUser(actorId),
   ]);
 
+  const term = filters?.termId ? (await systemDb.select().from(systemTerms).where(eq(systemTerms.id,filters.termId)))[0] : null;
   const filtered = rawMeetings.filter((m) => {
+    if(filters?.termId){
+      const id=visibleEntries.find(e=>e.circle.id===m.circleId)?.circle.termId;
+      if(id ? id!==filters.termId : !withinPeriod(m.startsAt,term??undefined))return false;
+    }
     if (filters?.circleId && m.circleId !== filters.circleId) return false;
     const start = new Date(m.startsAt);
     if (fromDate && !Number.isNaN(fromDate.getTime()) && start < fromDate) {
@@ -98,11 +105,11 @@ export async function listMeetingsForUser(
       const isMyMeeting = Boolean(myEntry) || m.createdById === actorId;
       const canManage =
         m.createdById === actorId ||
-        Boolean(circleEntry?.permissions.canManageCircle);
+        (m.audienceType !== "custom" && Boolean(circleEntry?.permissions.canManageCircle));
       const canView =
         isMyMeeting ||
         m.audienceType === "association" ||
-        Boolean(circleEntry?.permissions.canView);
+        (m.audienceType === "circle" && Boolean(circleEntry?.permissions.canView));
 
       return {
         ...m,
@@ -148,8 +155,9 @@ export async function createMeeting(input: {
     throw new Error("انجمن هنوز راه‌اندازی نشده است.");
   }
 
+  await assertWritableCircle(targetCircleId);
   const perms = await getCirclePermissions(input.actorId, targetCircleId);
-  if (!perms?.canManageCircle) {
+  if (input.audienceType === "circle" && !perms?.canManageCircle) {
     throw new Error("مجوز ثبت جلسه در محدودهٔ این Circle را ندارید.");
   }
 
@@ -159,6 +167,10 @@ export async function createMeeting(input: {
     (c) => c.kind === "bit" && c.status === "active" && c.ownerId === input.actorId
   );
 
+  if (input.audienceType === "custom" && !perms?.canManageCircle &&
+      !(ownsAnyBit && targetCircleId === root?.id)) throw new Error("مجوز دعوت ندارید.");
+  if (input.audienceType !== "circle" && input.audienceType !== "custom" && targetCircleId !== root?.id)
+    throw new Error("محدوده جلسه معتبر نیست.");
   if (input.audienceType === "association" && !isSecretary) {
     throw new Error("فقط دبیر انجمن می‌تواند جلسه برای کل اعضای انجمن ثبت کند.");
   }
@@ -178,7 +190,7 @@ export async function createMeeting(input: {
     targetAttendeeIds = Array.from(
       new Set(
         allCircles
-          .filter((c) => c.status === "active")
+          .filter((c) => c.status === "active" && (c.kind === "bit" || c.kind === "association"))
           .map((c) => c.ownerId)
       )
     );
@@ -332,7 +344,7 @@ export async function updateOrRsvpMeeting(input: {
   const perms = meeting.circleId
     ? await getCirclePermissions(input.actorId, meeting.circleId)
     : null;
-  if (meeting.createdById !== input.actorId && !perms?.canManageCircle) {
+  if (meeting.createdById !== input.actorId && (meeting.audienceType === "custom" || !perms?.canManageCircle)) {
     throw new Error("مجوز ویرایش این جلسه را ندارید.");
   }
 
@@ -377,7 +389,7 @@ export async function deleteMeeting(input: {
   const perms = meeting.circleId
     ? await getCirclePermissions(input.actorId, meeting.circleId)
     : null;
-  if (meeting.createdById !== input.actorId && !perms?.canManageCircle) {
+  if (meeting.createdById !== input.actorId && (meeting.audienceType === "custom" || !perms?.canManageCircle)) {
     throw new Error("مجوز حذف این جلسه را ندارید.");
   }
 

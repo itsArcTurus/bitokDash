@@ -32,6 +32,17 @@ function makeTask(
 }
 
 describe("Event Critical Path Engine", () => {
+  it("uses recorded durations and requires complete schedules", () => {
+    const plan = (days:number|null) => computeEventCriticalPath({
+      event:baseEvent, tasks:[makeTask({id:"a",title:"A",durationDays:days,deadline:"2027-01-02"}),
+        makeTask({id:"b",title:"B",durationDays:2,deadline:"2027-02-02"})],
+      edges:[{fromTaskId:"a",toTaskId:"b"}],
+    });
+    expect(plan(1).totalCriticalDays).toBe(3);
+    expect(plan(30).totalCriticalDays).toBe(32);
+    expect(plan(null).criticalPathIds).toEqual([]);
+  });
+
   it("computes the critical path and slack on a diamond DAG", () => {
     // Diamond: A -> B -> D (longer/blocked branch) and A -> C -> D (shorter/normal branch)
     const tasks: CriticalPathTaskInput[] = [

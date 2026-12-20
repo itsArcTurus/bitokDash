@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     const to = searchParams.get("to") || undefined;
     const circleId = searchParams.get("circleId") || undefined;
 
-    const meetings = await listMeetingsForUser(user.id, { from, to, circleId });
+    const meetings = await listMeetingsForUser(user.id, { from, to, circleId,termId:searchParams.get("termId")||undefined });
     return jsonOk({ meetings });
   } catch (err) {
     return handleRouteError(err, "خطا در دریافت لیست جلسات.");

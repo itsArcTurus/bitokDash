@@ -1,3 +1,4 @@
+import { assertWritableCircle } from "./period";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -41,6 +42,7 @@ export async function createCollaboration(input: {
   if (!eventCircle || (eventCircle.kind !== "event" && eventCircle.kind !== "workgroup")) {
     throw new Error("رویداد همکاری معتبر نیست.");
   }
+  await assertWritableCircle(eventCircle.id);
   if (eventCircle.status !== "active") {
     throw new Error("برای رویداد غیرفعال نمی‌توان همکاری جدید ثبت کرد.");
   }

@@ -148,6 +148,17 @@ describe("/tasks v2 6-role RBAC & lifecycle rules", () => {
     }
   });
 
+  it("rolls back all proposed tasks and rejects out-of-role replacements", async () => {
+    const before = await tasksLib.listTasksForUser("coord");
+    await expect(tasksLib.taskTransaction(async () => {
+      for (const assigneeId of ["member", "plain"]) {
+        await tasksLib.createEventTask({ actorId:"coord", eventId:evAlgoId, title:"proposal", assigneeId });
+      }
+    })).rejects.toThrow();
+    expect(await tasksLib.listTasksForUser("coord")).toEqual(before);
+    await expect(tasksLib.assignEventTask({actorId:"mentor", taskId:taskMainId, assigneeId:"coord"})).rejects.toThrow();
+  });
+
   it("keeps execution status unchanged on pause request and locks tasks when event completes", async () => {
     // Member submits pause request -> task stays in_progress
     await tasksLib.submitTaskRequest({

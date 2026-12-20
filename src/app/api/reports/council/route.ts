@@ -27,7 +27,7 @@ export async function GET(req: Request) {
         isSystemSecretary(user.id),
         getVisibleCirclesForUser(user.id),
         listTasksForUser(user.id),
-        listStandaloneTasksForUser(user.id),
+        listStandaloneTasksForUser(user.id,{termId}),
         systemDb.select().from(systemTerms),
       ]);
 
@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       (e) =>
         (e.circle.kind === "event" || e.circle.kind === "workgroup") &&
         e.permissions.canView &&
-        (!termId || termId === "legacy" ? true : !e.circle.termId || e.circle.termId === termId)
+        (!termId || e.circle.termId === termId)
     );
     const filteredEventIdSet = new Set(eventEntries.map((e) => e.circle.id));
     const scopedEventTasks = visibleEventTasks.filter((t) =>

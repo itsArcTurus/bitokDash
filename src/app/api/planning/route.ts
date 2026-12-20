@@ -1,3 +1,4 @@
+import { assertWritableCircle } from "@/lib/period";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb as db } from "@/db/system-db";
@@ -114,6 +115,7 @@ export async function POST(req: Request) {
   const now = new Date().toISOString();
   try {
     await db.transaction(async (tx) => {
+      await assertWritableCircle(task.eventId,false,tx);
       const all = await tx
         .select()
         .from(tasks)

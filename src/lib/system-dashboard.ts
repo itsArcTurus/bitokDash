@@ -1,3 +1,5 @@
+import { systemTerms } from "@/db/system-schema";
+import { withinPeriod } from "./period";
 import { eq, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -51,6 +53,7 @@ export interface ScopedDashboardTask {
   assigneeId: string | null;
   assigneeName: string | null;
   status: "in_progress" | "unassigned" | "paused" | "completed" | "cancelled";
+  durationDays?: number | null;
   dueAt: string | null;
   createdAt: string;
   completedAt: string | null;
@@ -195,6 +198,7 @@ export async function getDashboardDataForUser(
   const now = options?.now ?? new Date();
   const nowMs = now.getTime();
   const termId = options?.termId ?? null;
+  const period = termId ? (await systemDb.select().from(systemTerms).where(eq(systemTerms.id,termId)))[0] : undefined;
 
   const [
     root,
@@ -318,8 +322,7 @@ export async function getDashboardDataForUser(
 
   // Term matching for event circles (null termId kept visible across terms)
   const matchesTerm = (c: { termId: string | null }) => {
-    if (!termId || termId === "legacy") return true;
-    return !c.termId || c.termId === termId;
+    return !termId || c.termId === termId;
   };
 
   const canEnterEvent = (eventId: string) =>
@@ -364,6 +367,7 @@ export async function getDashboardDataForUser(
         assigneeId: t.assigneeId,
         assigneeName: t.assigneeId ? userMap.get(t.assigneeId)?.fullName ?? null : null,
         status: t.status,
+        durationDays: t.durationDays,
         dueAt: t.dueAt,
         createdAt: t.createdAt,
         completedAt: t.completedAt,
@@ -374,7 +378,7 @@ export async function getDashboardDataForUser(
       };
     });
 
-  const allHydratedStandalone: ScopedDashboardTask[] = rawStandalone.map((t) => {
+  const allHydratedStandalone: ScopedDashboardTask[] = rawStandalone.filter(t=>!termId || withinPeriod(t.createdAt,period)).map((t) => {
     const bit = t.bitId ? circleMap.get(t.bitId) : undefined;
     return {
       id: t.id,
@@ -401,33 +405,18 @@ export async function getDashboardDataForUser(
   });
 
   // Strict per-role scoping
-  // Secretary & Head of Bit share identical dashboard data & charts per user policy.
-  let scopedTasks: ScopedDashboardTask[] = [];
-  const ownedEventIdSet = new Set(ownedEventEntries.map((e) => e.circle.id));
-
-  if (isFullCoreLeader) {
-    scopedTasks = [...allHydratedEventTasks, ...allHydratedStandalone];
-  } else if (roleView === "coordinator") {
-    scopedTasks = [
-      ...allHydratedEventTasks.filter((t) => t.eventId && ownedEventIdSet.has(t.eventId)),
-      ...allHydratedStandalone.filter((t) => t.assigneeId === actorId),
-    ];
-  } else if (roleView === "mentor") {
-    scopedTasks = [
-      ...allHydratedEventTasks.filter(
-        (t) => t.roleId && mentoredRoleIdSet.has(t.roleId)
-      ),
-      ...allHydratedStandalone.filter((t) => t.assigneeId === actorId),
-    ];
-  } else if (roleView === "bit_member") {
-    scopedTasks = [
-      ...allHydratedEventTasks.filter((t) => t.assigneeId === actorId),
-      ...allHydratedStandalone.filter((t) => t.assigneeId === actorId),
-    ];
-  } else {
-    scopedTasks = [];
-  }
-
+  // Detailed rows follow each responsibility, even when the actor wears several hats.
+  const ownedEventIdSet = new Set(ownedEventEntries.map(e => e.circle.id));
+  const ownedBitIds = new Set(ownedBits.map(e => e.circle.id));
+  const scopedTasks = [
+    ...allHydratedEventTasks.filter(t => t.eventId && canEnterEvent(t.eventId) &&
+      (entryMap.get(t.eventId)?.permissions.canManageCircle || t.assigneeId === actorId ||
+       (t.roleId && mentoredRoleIdSet.has(t.roleId)))),
+    ...allHydratedStandalone.filter(t => isSec || t.assigneeId === actorId ||
+      (t.bitId && ownedBitIds.has(t.bitId))),
+  ];
+  // Only aggregated bit counts may cross the actor's scope.
+  const summaryTasks = [...allHydratedEventTasks, ...allHydratedStandalone].filter(t => t.status !== "cancelled");
   const nonCancelled = scopedTasks.filter((t) => t.status !== "cancelled");
   const completedCount = nonCancelled.filter((t) => t.status === "completed").length;
   const pausedCount = nonCancelled.filter((t) => t.status === "paused").length;
@@ -465,7 +454,7 @@ export async function getDashboardDataForUser(
   const eventCirclesInScope = allCircles
     .filter((c) => (c.kind === "event" || c.kind === "workgroup") && matchesTerm(c))
     .filter((c) => {
-      if (isFullCoreLeader) return true;
+      if (isFullCoreLeader) return canEnterEvent(c.id);
       if (roleView === "coordinator") return ownedEventIdSet.has(c.id);
       if (roleView === "mentor") {
         return allRoles.some(
@@ -513,6 +502,7 @@ export async function getDashboardDataForUser(
       status: toLegacyStatus(t.status, t.hasPendingRequest),
       priority: "normal",
       assigneeName: t.assigneeName,
+      durationDays: t.durationDays,
       deadline: t.dueAt,
       createdAt: t.createdAt,
       isOverdue: Boolean(
@@ -561,7 +551,7 @@ export async function getDashboardDataForUser(
   // Cross-Bit Network & Bit Health (ONLY for Secretary & Head of Bit!)
   const bitHealth = isFullCoreLeader
     ? bitCircles.map((b) => {
-        const bTasks = nonCancelled.filter((t) => t.bitId === b.id);
+        const bTasks = summaryTasks.filter((t) => t.bitId === b.id);
         const bCompleted = bTasks.filter((t) => t.status === "completed").length;
         const bOpen = bTasks.length - bCompleted;
         const bOverdue = bTasks.filter(
@@ -618,7 +608,7 @@ export async function getDashboardDataForUser(
   if (isFullCoreLeader) {
     const upcomingLimit = nowMs + 7 * 86_400_000;
     const nodes = bitCircles.map((b) => {
-      const bTasks = nonCancelled.filter((t) => t.bitId === b.id);
+      const bTasks = summaryTasks.filter((t) => t.bitId === b.id);
       const bCompleted = bTasks.filter((t) => t.status === "completed").length;
       const bOpen = bTasks.filter((t) => t.status !== "completed");
       const canAccess = canEnterBit(b.id);
@@ -674,7 +664,7 @@ export async function getDashboardDataForUser(
         sampleTitles: [],
       };
       existing.sharedProjectCount += 1;
-      if (existing.sampleTitles.length < 3) {
+      if (canEnterEvent(col.eventId) && existing.sampleTitles.length < 3) {
         existing.sampleTitles.push(col.description.slice(0, 50));
       }
       edgeMap.set(key, existing);
@@ -973,7 +963,7 @@ export async function getDashboardDataForUser(
 
   if (isFullCoreLeader) {
     for (const b of bitCircles) {
-      const bTasks = nonCancelled.filter((t) => t.bitId === b.id);
+      const bTasks = summaryTasks.filter((t) => t.bitId === b.id);
       const bCompleted = bTasks.filter((t) => t.status === "completed").length;
       const bHref = canEnterBit(b.id) ? `/bits/${b.slug || b.id}` : "/bits";
       powerBi.level0.push({
@@ -990,7 +980,7 @@ export async function getDashboardDataForUser(
       const l1Nodes: DrillNode[] = [];
 
       for (const ev of bitEvents) {
-        const evTasks = bTasks.filter((t) => t.eventId === ev.id);
+        const evTasks = nonCancelled.filter((t) => t.eventId === ev.id);
         const evHref = canEnterEvent(ev.id) ? `/events/${ev.id}` : "/events";
         l1Nodes.push({
           key: ev.id,
@@ -1009,7 +999,7 @@ export async function getDashboardDataForUser(
         };
       }
 
-      const bitStandalone = bTasks.filter((t) => t.kind === "standalone");
+      const bitStandalone = nonCancelled.filter(t => t.bitId === b.id).filter((t) => t.kind === "standalone");
       if (bitStandalone.length > 0) {
         l1Nodes.push({
           key: `standalone-${b.id}`,

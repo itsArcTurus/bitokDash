@@ -105,9 +105,10 @@ const STATUS_META: Record<
 function StandaloneTasksInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { me } = useApp();
+  const { me, selectedTermId } = useApp();
   const { showToast } = useToast();
 
+  const [mine,setMine]=useState<Array<{id:string;title:string;eventId:string;eventTitle:string;status:StandaloneStatus}>>([]);
   const [rawTasks, setRawTasks] = useState<StandaloneTaskItem[]>([]);
   const [meetings, setMeetings] = useState<CalendarMeetingItem[]>([]);
   const [bitMembersMap, setBitMembersMap] = useState<
@@ -136,19 +137,23 @@ function StandaloneTasksInner() {
   const [editDueAt, setEditDueAt] = useState<string | null>(null);
 
   useEffect(() => {
+    const event=searchParams.get("tagId");
+    if(event) router.replace("/events/"+encodeURIComponent(event)+"?view=board#event-tasks");
     if (searchParams.get("mine") === "true") setQuickFilter("mine");
     const b = searchParams.get("bitId");
     if (b) setBitFilter(b);
     const f = searchParams.get("focus");
     if (f) setFocusedTaskId(f);
-  }, [searchParams]);
+  }, [searchParams,router]);
 
   const loadData = useCallback(async () => {
     try {
-      const [tRes, mRes] = await Promise.all([
-        fetch("/api/standalone-tasks", { cache: "no-store" }),
-        fetch("/api/meetings", { cache: "no-store" }),
+      const [tRes, mRes, mineRes] = await Promise.all([
+        fetch("/api/standalone-tasks?termId="+encodeURIComponent(selectedTermId??""), { cache: "no-store" }),
+        fetch("/api/meetings?termId="+encodeURIComponent(selectedTermId??""), { cache: "no-store" }),
+        fetch("/api/tasks?scope=mine&termId="+encodeURIComponent(selectedTermId??""),{cache:"no-store"}),
       ]);
+      setMine(mineRes.ok?(await mineRes.json()).tasks:[]);
       if (tRes.ok) {
         const d = await tRes.json();
         setRawTasks(d.tasks ?? []);
@@ -165,15 +170,15 @@ function StandaloneTasksInner() {
             audienceType: m.audienceType === "circle" ? "bit" : "association",
             bitName: null,
             bitColor: "#254EDB",
-            myStatus: "accepted",
-            isMyMeeting: true,
+            myStatus: m.myStatus,
+            isMyMeeting: Boolean(m.isMyMeeting),
           }))
         );
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedTermId,me?.user.id]);
 
   useEffect(() => {
     void loadData();
@@ -189,7 +194,7 @@ function StandaloneTasksInner() {
     );
   }, [me?.bits, isSecretary, me?.permissions.coordinatedBitIds]);
 
-  const canCreate = isSecretary || manageableBits.length > 0;
+  const canCreate = (isSecretary || manageableBits.length > 0) && (!me?.terms.length || selectedTermId === me.activeTerm?.id);
 
   useEffect(() => {
     if (!isSecretary && !bitId && manageableBits.length > 0) {
@@ -526,6 +531,16 @@ function StandaloneTasksInner() {
         onViewModeChange={setViewMode}
       />
 
+      {!loading && quickFilter==="mine" && mine.length>0 && (
+        <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs">
+          <h2 className="mb-2 font-bold">تسک‌های من در رویدادها</h2>
+          {mine.filter(t=> (!bitFilter || me?.circles.find(c=>c.id===t.eventId)?.parentId===bitFilter) &&
+            (t.title+" "+t.eventTitle).toLowerCase().includes(search.trim().toLowerCase())).map(t=>
+            <button type="button" className="flex w-full items-center justify-between gap-2 border-t border-[var(--border-hairline)] py-3 text-right hover:text-[var(--accent)]" key={t.id}
+              onClick={()=>router.push("/events/"+encodeURIComponent(t.eventId)+"?task="+encodeURIComponent(t.id))}>
+              <span>{t.title} · {t.eventTitle}</span><span className="shrink-0">{STATUS_META[t.status].label}</span>
+            </button>)}
+        </section>)}
       {loading ? (
         <Skeleton className="h-80 rounded-2xl" />
       ) : viewMode === "calendar" ? (
@@ -535,7 +550,7 @@ function StandaloneTasksInner() {
           onSelectTask={(id) => setFocusedTaskId(id)}
           onSelectMeeting={() => router.push("/meetings")}
         />
-      ) : filteredTasks.length === 0 ? (
+      ) : filteredTasks.length === 0 && quickFilter==="mine" && mine.length ? null : filteredTasks.length === 0 ? (
         <EmptyState
           icon={CheckSquare}
           title="تسک تکی در این نما یافت نشد"

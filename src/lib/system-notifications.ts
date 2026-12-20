@@ -1,3 +1,4 @@
+import { assertWritableCircle } from "./period";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
@@ -49,6 +50,7 @@ export async function sendCircleNotification(input: {
   const title = input.title.trim();
   if (!title) throw new Error("عنوان اعلان الزامی است.");
 
+  await assertWritableCircle(input.circleId);
   const perms = await getCirclePermissions(input.actorId, input.circleId);
   if (!perms?.canSendCircleNotification) {
     throw new Error("مجوز ارسال اعلان در محدودهٔ این Circle را ندارید.");

@@ -20,7 +20,7 @@ export async function GET(req: Request) {
         : undefined;
     const status = searchParams.get("status") || undefined;
 
-    const tasks = await listTasksForUser(user.id, { eventId, scope, status });
+    const tasks = await listTasksForUser(user.id, { eventId, scope, status, termId:searchParams.get("termId") || undefined });
     return jsonOk({ tasks });
   } catch (err) {
     return handleRouteError(err, "خطا در دریافت لیست تسک‌ها.");

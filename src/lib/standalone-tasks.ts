@@ -1,9 +1,10 @@
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { standaloneWritable, withinPeriod } from "./period";
+  import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
   circleMemberships,
   circles,
-  standaloneTasks,
+  standaloneTasks, systemTerms,
   systemUsers,
 } from "@/db/system-schema";
 import { isSystemSecretary } from "./system-permissions";
@@ -57,7 +58,7 @@ async function assertValidAssignee(
 
 export async function listStandaloneTasksForUser(
   actorId: string,
-  options?: { deletedOnly?: boolean }
+  options?: { deletedOnly?: boolean; termId?: string | null }
 ) {
   const [{ isSecretary, ownedBitIds, bitMap }, rows, usersRows] =
     await Promise.all([
@@ -78,7 +79,11 @@ export async function listStandaloneTasksForUser(
 
   const userMap = new Map(usersRows.map((u) => [u.id, u.fullName]));
 
+  const periods = await systemDb.select().from(systemTerms);
+  const selected = periods.find(p=>p.id === options?.termId);
+  const current = periods.find(p=>p.isActive);
   return rows
+    .filter(t=>!options?.termId || withinPeriod(t.createdAt,selected))
     .filter((t) => {
       if (options?.deletedOnly) {
         return isSecretary || Boolean(t.bitId && ownedBitIds.has(t.bitId));
@@ -89,9 +94,9 @@ export async function listStandaloneTasksForUser(
     })
     .map((t) => {
       const bit = t.bitId ? bitMap.get(t.bitId) : undefined;
-      const canManage =
-        isSecretary || Boolean(t.bitId && ownedBitIds.has(t.bitId));
-      const isAssignee = t.assigneeId === actorId;
+      const writable = !periods.length || withinPeriod(t.createdAt,current);
+      const canManage = writable && (isSecretary || Boolean(t.bitId && ownedBitIds.has(t.bitId)));
+      const isAssignee = writable && t.assigneeId === actorId;
       const canComplete =
         t.status !== "cancelled" &&
         Boolean(t.assigneeId) &&
@@ -118,6 +123,7 @@ export async function createStandaloneTask(input: {
   assigneeId?: string | null;
   dueAt?: string | null;
 }) {
+  await standaloneWritable();
   const title = input.title.trim();
   if (!title) throw new Error("عنوان تسک الزامی است.");
 
@@ -171,6 +177,7 @@ export async function updateStandaloneTask(input: {
       .from(standaloneTasks)
       .where(and(eq(standaloneTasks.id, input.taskId), isNotNull(standaloneTasks.deletedAt)));
     if (!deletedTask) throw new Error("تسک حذف‌شده یافت نشد.");
+    await standaloneWritable(deletedTask.createdAt);
     const { isSecretary, ownedBitIds } = await getUserScope(input.actorId);
     const canRestore =
       isSecretary || Boolean(deletedTask.bitId && ownedBitIds.has(deletedTask.bitId));
@@ -187,6 +194,7 @@ export async function updateStandaloneTask(input: {
     .from(standaloneTasks)
     .where(and(eq(standaloneTasks.id, input.taskId), isNull(standaloneTasks.deletedAt)));
   if (!task) throw new Error("تسک یافت نشد.");
+  await standaloneWritable(task.createdAt);
 
   const { isSecretary, ownedBitIds } = await getUserScope(input.actorId);
   const canManage =
@@ -279,6 +287,7 @@ export async function deleteStandaloneTask(actorId: string, taskId: string) {
     .from(standaloneTasks)
     .where(and(eq(standaloneTasks.id, taskId), isNull(standaloneTasks.deletedAt)));
   if (!task) throw new Error("تسک یافت نشد.");
+  await standaloneWritable(task.createdAt);
 
   const { isSecretary, ownedBitIds } = await getUserScope(actorId);
   const canManage =

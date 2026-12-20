@@ -104,7 +104,7 @@ async function getProfile() {
     terms,activeTerm:terms.find(t=>t.isActive),
     user,
     association: root
-      ? { id: root.id, title: root.title, description: root.description, ownerId: root.ownerId }
+      ? { id: root.id, slug: root.slug, title: root.title, description: root.description, ownerId: root.ownerId }
       : null,
     isSecretary,
     demoSwitcherEnabled: process.env.ENABLE_DEMO_SWITCHER === "true" && isDemoAccount(user.id, user.username),
