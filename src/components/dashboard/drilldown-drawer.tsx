@@ -12,6 +12,8 @@ import { toPersianDigits } from "@/lib/jalali";
 import type { HydratedTask } from "@/lib/task-queries";
 import type { DrilldownFilter } from "./kpi-pulse-strip";
 
+type DrilldownTask = HydratedTask & { href?: string };
+
 export function DrilldownDrawer({
   filter,
   termId,
@@ -22,13 +24,13 @@ export function DrilldownDrawer({
   filter: DrilldownFilter | null;
   termId: string | null;
   onClose: () => void;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask: (taskId: string, href?: string) => void;
   refreshTrigger?: number;
 }) {
   const shouldReduceMotion = useReducedMotion();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tasks, setTasks] = useState<HydratedTask[]>([]);
+  const [tasks, setTasks] = useState<DrilldownTask[]>([]);
 
   useEffect(() => {
     if (!filter) {
@@ -121,7 +123,7 @@ export function DrilldownDrawer({
                         ease: [0.23, 1, 0.32, 1],
                       }
                 }
-                onClick={() => onOpenTask(task.id)}
+                onClick={() => onOpenTask(task.id, task.href)}
                 className="group flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-3 text-right hover:border-[var(--accent)] hover:bg-[var(--bg-recessed)]/50 transition-colors cursor-pointer"
               >
                 <div className="min-w-0 flex-1">

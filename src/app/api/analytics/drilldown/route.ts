@@ -1,22 +1,28 @@
-import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
-import { makeLegacyHydratedTask } from "@/lib/legacy-demo-data";
+import {
+  getCurrentSystemUser,
+  handleRouteError,
+  jsonErr,
+  jsonOk,
+} from "@/lib/system-auth";
+import { getDashboardDrilldownTasks } from "@/lib/system-dashboard";
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
-  return jsonOk({
-    tasks: [
-      makeLegacyHydratedTask({
-        id: "t-1",
-        title: "طراحی و بازبینی بانک سوالات سطح متوسط و سخت",
-      }),
-      makeLegacyHydratedTask({
-        id: "t-2",
-        title: "راه‌اندازی سرور داوری DOMjudge و تست بار",
-        status: "completed",
-        assigneeId: "u-sara",
-        assigneeName: "سارا محمدی",
-      }),
-    ],
-  });
+
+  try {
+    const sp = new URL(req.url).searchParams;
+    const kind = sp.get("kind") ?? "open";
+    const value = sp.get("value");
+    const termId = sp.get("termId");
+
+    const tasks = await getDashboardDrilldownTasks(user.id, {
+      kind,
+      value,
+      termId,
+    });
+    return jsonOk({ tasks });
+  } catch (err) {
+    return handleRouteError(err, "خطا در دریافت فهرست جزئیات.");
+  }
 }

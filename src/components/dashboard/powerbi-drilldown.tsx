@@ -35,7 +35,7 @@ export function PowerBiDrilldown({
   onSelectTask,
 }: {
   tree: PowerBiTree;
-  onSelectTask: (taskId: string) => void;
+  onSelectTask: (taskId: string, href?: string) => void;
 }) {
   const [level1Key, setLevel1Key] = useState<string | null>(null);
   const [level2Key, setLevel2Key] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function PowerBiDrilldown({
       ? level2Data.targetHref
       : depth === 1 && level1Data
         ? level1Data.targetHref
-        : "/tasks";
+        : "/events";
 
   return (
     <div className="space-y-4">
@@ -280,7 +280,7 @@ export function PowerBiDrilldown({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => onSelectTask(t.id)}
+                  onClick={() => onSelectTask(t.id, t.href)}
                   className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-right hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 >
                   <div className="min-w-0">

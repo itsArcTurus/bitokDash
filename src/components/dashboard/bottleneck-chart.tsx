@@ -30,6 +30,7 @@ interface TopBlockerItem {
   status: string;
   dependentsCount: number;
   assigneeName: string | null;
+  href?: string;
 }
 
 const KIND_COLOR = {
@@ -47,7 +48,7 @@ export function BottleneckChart({
   breakdown: BreakdownItem[];
   topBlockingTasks: TopBlockerItem[];
   onDrilldown: (filter: DrilldownFilter) => void;
-  onOpenTask: (taskId: string) => void;
+  onOpenTask: (taskId: string, href?: string) => void;
 }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -133,7 +134,7 @@ export function BottleneckChart({
               <button
                 key={bt.id}
                 type="button"
-                onClick={() => onOpenTask(bt.id)}
+                onClick={() => onOpenTask(bt.id, bt.href)}
                 className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-right hover:border-[var(--accent)] transition-colors cursor-pointer"
               >
                 <div className="min-w-0">

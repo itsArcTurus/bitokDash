@@ -1,12 +1,23 @@
-import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
-import { DEMO_EVENT_HEALTH, getDemoDashboardPayload, makeLegacyHydratedTask } from "@/lib/legacy-demo-data";
+import {
+  getCurrentSystemUser,
+  handleRouteError,
+  jsonErr,
+  jsonOk,
+} from "@/lib/system-auth";
+import { getDashboardDataForUser } from "@/lib/system-dashboard";
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
-  return jsonOk({
-    events: DEMO_EVENT_HEALTH,
-    dashboard: getDemoDashboardPayload().events,
-    tasks: [makeLegacyHydratedTask({ id: "t-1", title: "طراحی و بازبینی بانک سوالات" })],
-  });
+
+  try {
+    const termId = new URL(req.url).searchParams.get("termId");
+    const data = await getDashboardDataForUser(user.id, { termId });
+    return jsonOk({
+      events: data.events,
+      dashboard: data.events,
+    });
+  } catch (err) {
+    return handleRouteError(err, "خطا در دریافت وضعیت رویدادها.");
+  }
 }

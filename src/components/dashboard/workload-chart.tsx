@@ -21,21 +21,25 @@ export function WorkloadChart({
   onDrilldown,
 }: {
   rows: MemberWorkloadRow[];
-  scope: "association" | "bits";
+  scope: "association" | "bits" | "event" | "mentor";
   onDrilldown: (filter: DrilldownFilter) => void;
 }) {
   const overloaded = rows.filter((r) => r.isOverloaded);
+  const scopeSubtitle =
+    scope === "association"
+      ? "نمای جامع انجمن: آمار اعضای فعال"
+      : scope === "event"
+        ? "نمای کوردینیتور: اعضای رویداد تحت مدیریت (فعالیت در سایر بخش‌ها به‌صورت تجمیعی)"
+        : scope === "mentor"
+          ? "نمای منتور: اعضای نقش‌های تحت هدایت شما"
+          : "نمای هد بیت: اعضای محدوده بیت شما";
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
           <ShieldCheck className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
-          <span>
-            {scope === "association"
-              ? "نمای مدیر کل: آمار تمام اعضای انجمن"
-              : "نمای کوردینیتور: اعضای بیت شما (کارهای سایر بیت‌ها برای حفظ محرمانگی به‌صورت عدد تجمیعی ناشناس نمایش داده می‌شوند)"}
-          </span>
+          <span>{scopeSubtitle}</span>
         </div>
       </div>
 
@@ -135,7 +139,7 @@ export function WorkloadChart({
             </div>
             {r.isOverloaded && (
               <span className="shrink-0 rounded-full bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                Overloaded
+                فشار بالا
               </span>
             )}
           </button>

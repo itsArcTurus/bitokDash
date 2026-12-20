@@ -16,6 +16,7 @@ export interface BitNetworkNode {
   unassigned: number;
   upcoming7Days: number;
   progress: number;
+  href?: string;
 }
 
 export interface BitNetworkEdge {
@@ -348,10 +349,10 @@ export function CrossBitNetwork({
                       </span>
                     )}
                     <Link
-                      href={`/tasks?bitId=${n.id}`}
+                      href={n.href || `/bits/${n.slug}`}
                       onClick={(ev) => ev.stopPropagation()}
                       className="text-[var(--ink-subtle)] hover:text-[var(--accent)]"
-                      title={`مشاهده تسک‌های ${n.name}`}
+                      title={`مشاهده ${n.name}`}
                     >
                       <ArrowUpLeft className="h-3.5 w-3.5" />
                     </Link>

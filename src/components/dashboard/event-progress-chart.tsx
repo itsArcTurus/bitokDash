@@ -32,6 +32,8 @@ export interface EventItem {
   healthStatus?: "healthy" | "at_risk" | "critical";
   healthLabel?: string;
   criticalPathLength?: number;
+  canEnter?: boolean;
+  href?: string;
 }
 
 const HEALTH_PILL_STYLES: Record<
@@ -218,14 +220,16 @@ export function EventProgressChart({
                         </span>
                       </span>
                     )}
-                    <Link
-                      href={`/events/${ev.tagId}`}
-                      onClick={(e) => e.stopPropagation()}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
-                    >
-                      <GitBranch className="h-3 w-3" strokeWidth={1.75} />
-                      <span>مسیر بحرانی</span>
-                    </Link>
+                    {ev.canEnter !== false && (
+                      <Link
+                        href={ev.href || `/events/${ev.tagId}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
+                      >
+                        <GitBranch className="h-3 w-3" strokeWidth={1.75} />
+                        <span>مشاهده رویداد</span>
+                      </Link>
+                    )}
                     <span className="text-xs font-bold tabular-nums text-[var(--ink-primary)] mr-0.5">
                       {toPersianDigits(clampedProgress)}٪
                     </span>

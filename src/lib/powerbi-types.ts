@@ -20,6 +20,7 @@ export interface DrillLeafTask {
   deadlineLabel: string;
   isOverdue: boolean;
   reason?: string | null;
+  href?: string;
 }
 
 export interface PowerBiTree {
