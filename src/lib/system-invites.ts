@@ -9,7 +9,7 @@ type Reader = Pick<typeof systemDb, "select">;
 type Account = { username: string; fullName: string; password: string };
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
-const invalidInvite = () => new DomainError("این لینک دعوت نامعتبر، منقضی یا استفاده‌شده است.", 404);
+const invalidInvite = () => new DomainError("این لینک دعوت نامعتبر، منقضی یا لغو شده است.", 404);
 
 export async function getInviteScope(actorId: string, db: Reader = systemDb) {
   const child = alias(circles, "invite_child");
@@ -73,7 +73,7 @@ export async function revokeInvite(actorId: string, id: string) {
     const [revoked] = await tx.update(systemInvites).set({ revokedAt: now }).where(and(
       eq(systemInvites.id, id), eq(systemInvites.associationId, scope.rootId),
       scope.isSecretary ? undefined : eq(systemInvites.createdById, actorId),
-      isNull(systemInvites.revokedAt), isNull(systemInvites.redeemedAt), gt(systemInvites.expiresAt, now),
+      isNull(systemInvites.revokedAt), gt(systemInvites.expiresAt, now),
     )).returning({ id: systemInvites.id });
     if (!revoked) throw new DomainError("دعوت‌نامهٔ قابل لغو یافت نشد.", 404);
     await tx.insert(systemAudit).values({
@@ -90,7 +90,7 @@ async function findValidInvite(token: string, db: Reader = systemDb) {
   }).from(systemInvites)
     .innerJoin(circles, eq(circles.id, systemInvites.associationId))
     .where(and(eq(systemInvites.tokenHash, tokenHash(token)), isNull(systemInvites.revokedAt),
-      isNull(systemInvites.redeemedAt), gt(systemInvites.expiresAt, new Date().toISOString()),
+      gt(systemInvites.expiresAt, new Date().toISOString()),
       eq(circles.kind, "association"), eq(circles.status, "active")));
   if (!match || (await getInviteScope(match.creatorId, db))?.rootId !== match.associationId) throw invalidInvite();
   return match;
@@ -130,7 +130,7 @@ export async function redeemInvite(token: string, actorId: string | null, accoun
     }
 
     const [redeemed] = await tx.update(systemInvites).set({ redeemedAt: now, redeemedById: user.id })
-      .where(and(eq(systemInvites.id, invite.id), isNull(systemInvites.redeemedAt),
+      .where(and(eq(systemInvites.id, invite.id),
         isNull(systemInvites.revokedAt), gt(systemInvites.expiresAt, now)))
       .returning({ id: systemInvites.id });
     if (!redeemed) throw invalidInvite();

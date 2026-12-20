@@ -14,7 +14,6 @@ type Invite = {
 
 function status(invite: Invite) {
   if (invite.revokedAt) return "لغوشده";
-  if (invite.redeemedAt) return "استفاده‌شده";
   if (Date.parse(invite.expiresAt) <= Date.now()) return "منقضی";
   return "فعال";
 }
@@ -87,7 +86,7 @@ export function AssociationInvites({ isSecretary }: { isSecretary: boolean }) {
         <summary>
           <span className="inline-flex items-center gap-2"><Link2 size={18} /> دعوت به انجمن</span>
         </summary>
-        <p>هر لینک تا ۷ روز اعتبار دارد و یک نفر را به‌عنوان عضو انجمن اضافه می‌کند. لینک را پس از ساخت کپی کنید.</p>
+        <p>هر لینک تا ۷ روز اعتبار دارد و تا زمان انقضا یا لغو دستی، چند نفر می‌توانند با آن عضو انجمن شوند. لینک را پس از ساخت کپی کنید.</p>
         <button className="primary" disabled={pending} onClick={() => void change()}>ساخت لینک دعوت</button>
         {error && <p role="alert">{error}</p>}
         {created && (

@@ -417,7 +417,7 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
       expect(event.termId).toBe(id)
     }finally{mock.mockRestore()}
   })
-  it("limits association invites to active leaders and redeems each link only once", async () => {
+  it("limits association invites to active leaders and allows multi-use until time expiry or revoke", async () => {
     const { createInvite, listInvites, previewInvite, redeemInvite, revokeInvite } =
       await import("../src/lib/system-invites");
     const [bit] = await db.select().from(schema.circles).where(eq(schema.circles.slug, "zerobit"));
@@ -446,9 +446,18 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     const memberships = await db.select().from(schema.circleMemberships)
       .where(eq(schema.circleMemberships.userId, newcomer.id));
     expect(memberships.map(row => row.circleId)).toEqual([rootId]);
-    await expect(previewInvite(token(mentor.path))).rejects.toMatchObject({ status: 404 });
+
+    // Same invite link remains valid for additional users until expiresAt or revoke
+    await expect(previewInvite(token(mentor.path))).resolves.toMatchObject({ associationName: expect.any(String) });
+    const account2 = { username: "new-invite-member-2", fullName: "Invite member 2", password: "test-only-passphrase" };
+    const newcomer2 = await redeemInvite(token(mentor.path), null, account2);
+    expect(newcomer2.alreadyMember).toBe(false);
     await expect(redeemInvite(token(head.path), null, account)).rejects.toMatchObject({ status: 409 });
     await expect(redeemInvite(token(head.path), "member-1")).resolves.toMatchObject({ alreadyMember: false });
+
+    // A previously used invite can still be revoked manually before expiration
+    await revokeInvite("invite-mentor", mentor.id);
+    await expect(previewInvite(token(mentor.path))).rejects.toMatchObject({ status: 404 });
 
     await revokeInvite("sec", secretary.id);
     await expect(previewInvite(token(secretary.path))).rejects.toMatchObject({ status: 404 });
