@@ -257,7 +257,28 @@ export default function EventDetailPage() {
         });
       }
       setMembers(activeMembers);
-      setRoles(detail.roles ?? []);
+      let loadedRoles: CircleRoleRow[] = detail.roles ?? [];
+      if (loadedRoles.length === 0) {
+        const rolesRes = await fetch("/api/roles", { cache: "no-store" }).catch(() => null);
+        if (rolesRes?.ok) {
+          const rd = await rolesRes.json();
+          const scopedRoles = (rd.roles ?? []).filter(
+            (r: { circleId: string; isMyMentoredRole?: boolean }) =>
+              r.circleId === eventId && r.isMyMentoredRole
+          );
+          loadedRoles = scopedRoles;
+          if (activeMembers.length === 0) {
+            const memMap = new Map<string, CircleMemberRow>();
+            for (const sr of scopedRoles) {
+              for (const rm of sr.members ?? []) {
+                memMap.set(rm.userId, { userId: rm.userId, fullName: rm.fullName, leftAt: null });
+              }
+            }
+            setMembers(Array.from(memMap.values()));
+          }
+        }
+      }
+      setRoles(loadedRoles);
 
       if (tasksRes.ok) {
         const td = await tasksRes.json();

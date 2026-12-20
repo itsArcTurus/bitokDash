@@ -111,8 +111,18 @@ describe("roles & mentors overview 6-role RBAC and scoped workload", () => {
     const mentorRes = await rolesOverviewLib.getRolesOverviewForUser("mentor");
     expect(mentorRes.roles).toHaveLength(1);
     expect(mentorRes.roles[0].isMyMentoredRole).toBe(true);
+    expect(mentorRes.roles[0].canManageCircle).toBe(false);
     expect(mentorRes.teamWorkload.some((w) => w.userId === "member")).toBe(true);
     expect(mentorRes.manageableCircles).toHaveLength(0);
+
+    // Mentor CANNOT change the mentor of any role (not even their own)
+    await expect(
+      structure.updateCircleRole({
+        actorId: "mentor",
+        roleId: mentorRes.roles[0].id,
+        mentorId: "member",
+      })
+    ).rejects.toThrow();
 
     // Role member sees only their own role, and NO teamWorkload of others
     const memberRes = await rolesOverviewLib.getRolesOverviewForUser("member");

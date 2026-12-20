@@ -248,7 +248,6 @@ async function seedSystemDemo(reset = false) {
       { id: "m-21", circleId: evAlgoId, userId: "u-hamedi" },
       { id: "m-22", circleId: evAiId, userId: "u-ali" },
       { id: "m-23", circleId: evAiId, userId: "u-reyhane" },
-      { id: "m-24", circleId: evAiId, userId: "u-hamedi" },
       { id: "m-25", circleId: wgMediaId, userId: "u-amir" },
       { id: "m-26", circleId: wgMediaId, userId: "u-sara" },
     ];
@@ -282,7 +281,7 @@ async function seedSystemDemo(reset = false) {
         circleId: evAiId,
         title: "محتوای کارگاه و تمرین عملی",
         description: "آماده‌سازی اسلایدها و نوت‌بوک تمرین شرکت‌کنندگان",
-        mentorId: "u-hamedi",
+        mentorId: "u-reyhane",
         createdAt: iso(-11),
       },
     ]);
