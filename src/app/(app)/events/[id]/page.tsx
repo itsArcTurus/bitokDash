@@ -924,22 +924,24 @@ export default function EventDetailPage() {
                 className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
               />
             </div>
-            <div>
-              <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                مسئول رویداد (Coordinator)
-              </label>
-              <select
-                value={editOwnerId}
-                onChange={(e) => setEditOwnerId(e.target.value)}
-                className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
-              >
-                {(me?.members ?? []).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(me?.permissions.isSecretary || Boolean(parentCircle?.permissions.canManageCircle)) && (
+              <div>
+                <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                  مسئول رویداد (Coordinator)
+                </label>
+                <select
+                  value={editOwnerId}
+                  onChange={(e) => setEditOwnerId(e.target.value)}
+                  className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+                >
+                  {(me?.members ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-[11px] text-[var(--ink-muted)] mb-1">توضیح</label>

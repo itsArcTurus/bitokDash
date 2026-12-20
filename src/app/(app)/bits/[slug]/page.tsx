@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowRight, Trash2, UserPlus } from "lucide-react";
+import { ArrowRight, Lock, Trash2, UserPlus } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -59,62 +59,43 @@ export default function BitDetailPage() {
 
   const [addUserId, setAddUserId] = useState("");
   const [addRole, setAddRole] = useState<"member" | "mentor" | "coordinator">("member");
+  const [accessDenied, setAccessDenied] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
-    if (!selectedTermId) return;
+    if (!slug) return;
     try {
-      const bitsRes = await fetch(
-        `/api/bits?termId=${encodeURIComponent(selectedTermId)}`,
+      const bitRes = await fetch(
+        `/api/bits/${encodeURIComponent(slug)}`,
         { cache: "no-store" }
       );
-      if (!bitsRes.ok) return;
-      const bd = (await bitsRes.json()) as { bits?: BitDetailInfo[] };
-      const found = (bd.bits ?? []).find((b) => b.slug === slug);
+      if (bitRes.status === 403) {
+        const d = await bitRes.json().catch(() => ({}));
+        setAccessDenied(d.error || "دسترسی به جزئیات این بیت محدود به اعضا و مسئولین آن است.");
+        setBitInfo(null);
+        return;
+      }
+      if (!bitRes.ok) {
+        setBitInfo(null);
+        return;
+      }
+      setAccessDenied(null);
+      const bd = await bitRes.json();
+      const found = bd.bit as (BitDetailInfo & { canManage?: boolean }) | undefined;
       setBitInfo(found ?? null);
 
       if (found) {
-        const [tRes, tagsRes] = await Promise.all([
-          fetch(
-            `/api/tasks?termId=${encodeURIComponent(selectedTermId)}&bitId=${found.id}`,
-            { cache: "no-store" }
-          ),
-          fetch(`/api/tags?termId=${encodeURIComponent(selectedTermId)}`, {
-            cache: "no-store",
-          }),
-        ]);
-        if (tRes.ok) {
-          const td = await tRes.json();
-          setTasks(
-            (td.tasks ?? []).map((t: Record<string, unknown>) =>
-              normalizeLegacyTask(t, selectedTermId)
-            )
-          );
-        }
-        if (tagsRes.ok) {
-          const tgd = await tagsRes.json();
-          const allTags = (tgd.tags ?? []) as BitSubSectionTag[];
-          setSubSections(
-            allTags.filter((tg) => tg.bitId === found.id || tg.bitId === null)
-          );
-        }
-
-        const canSeeBitWorkload =
-          me?.permissions.isSecretary ||
-          me?.permissions.coordinatedBitIds.includes(found.id);
-        if (canSeeBitWorkload) {
-          const wRes = await fetch(
-            `/api/analytics/workload?termId=${encodeURIComponent(selectedTermId)}&bitId=${found.id}`,
-            { cache: "no-store" }
-          );
-          if (wRes.ok) setWorkload(await wRes.json());
-        } else {
-          setWorkload(null);
-        }
+        setTasks(
+          (bd.tasks ?? []).map((t: Record<string, unknown>) =>
+            normalizeLegacyTask(t, selectedTermId || "")
+          )
+        );
+        setSubSections(bd.roles ?? []);
+        setWorkload(null);
       }
     } finally {
       setLoading(false);
     }
-  }, [slug, selectedTermId, me]);
+  }, [slug, selectedTermId]);
 
   useEffect(() => {
     loadAll();
@@ -159,6 +140,24 @@ export default function BitDetailPage() {
   };
 
   if (loading) return <Skeleton className="h-96 rounded-2xl" />;
+  if (accessDenied) {
+    return (
+      <div className="mx-auto max-w-lg rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center space-y-3">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--bg-recessed)] text-[var(--ink-muted)]">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h1 className="text-base font-bold text-[var(--ink-primary)]">
+          دسترسی محدود به این بیت
+        </h1>
+        <p className="text-xs text-[var(--ink-muted)] leading-6">{accessDenied}</p>
+        <Link href="/bits" className="inline-block pt-2">
+          <Button size="sm" variant="outline">
+            بازگشت به فهرست بیت‌ها
+          </Button>
+        </Link>
+      </div>
+    );
+  }
   if (!bitInfo) {
     return (
       <div className="py-16 text-center text-sm text-[var(--ink-muted)]">
@@ -362,21 +361,27 @@ export default function BitDetailPage() {
           tasks={tasks}
           onSelectTask={(id) => setFocusedTaskId(id)}
           onToggleComplete={async (t) => {
-            await fetch(`/api/tasks/${t.id}/status`, {
+            const res = await fetch(`/api/tasks/${encodeURIComponent(t.id)}/complete`, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                status: t.status === "completed" ? "in_progress" : "completed",
-              }),
             });
+            if (!res.ok) {
+              const d = await res.json().catch(() => ({}));
+              showToast(d.error || "تغییر وضعیت ناموفق بود.", "error");
+              return;
+            }
             loadAll();
           }}
           onInlineAssign={async (taskId, assigneeId) => {
-            await fetch(`/api/tasks/${taskId}`, {
-              method: "PATCH",
+            const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/assign`, {
+              method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ assigneeId }),
             });
+            if (!res.ok) {
+              const d = await res.json().catch(() => ({}));
+              showToast(d.error || "تغییر مسئول ناموفق بود.", "error");
+              return;
+            }
             loadAll();
           }}
         />
@@ -384,7 +389,7 @@ export default function BitDetailPage() {
 
       <TaskDetailDrawer
         taskId={focusedTaskId}
-        allTasks={tasks}
+        v2Mode
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadAll}
         onSelectTask={(id) => setFocusedTaskId(id)}

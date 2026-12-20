@@ -56,20 +56,23 @@ export function TopPill({
   const roleSummary = me?.permissions.isSecretary
     ? "دبیر انجمن"
     : (me?.permissions.coordinatedBitIds.length ?? 0) > 0
-      ? "کوردینیتور بیت"
-      : me?.permissions.isCoreCircle
-        ? "عضو حلقه اصلی"
-        : (me?.permissions.mentorTagIds?.length ?? 0) > 0 ||
-            (me?.permissions.mentorBitIds.length ?? 0) > 0
+      ? "هد بیت"
+      : (me?.permissions.coordinatedEventIds?.length ?? 0) > 0
+        ? "کوردینیتور رویداد"
+        : (me?.permissions.mentoredRoleIds?.length ?? 0) > 0 ||
+            (me?.permissions.mentorTagIds?.length ?? 0) > 0
           ? "منتور تخصصی"
-          : (me?.permissions.memberBitIds.length ?? 0) > 0
-            ? "عضو بیت"
-            : "عضو عادی";
+          : (me?.permissions.memberCircleIds?.filter((id) => id !== me?.association.id).length ?? 0) > 0 ||
+              (me?.permissions.memberBitIds.length ?? 0) > 0
+            ? "عضو بیت / رویداد"
+            : "عضو انجمن";
 
   const canUseAi = Boolean(
-    me?.permissions.isSecretary ||
-      (me?.permissions.coordinatedBitIds.length ?? 0) > 0 ||
-      (me?.permissions.mentorTagIds?.length ?? 0) > 0
+    me?.permissions.canUseAi ??
+      (me?.permissions.isSecretary ||
+        (me?.permissions.coordinatedBitIds.length ?? 0) > 0 ||
+        (me?.permissions.coordinatedEventIds?.length ?? 0) > 0 ||
+        (me?.permissions.mentorTagIds?.length ?? 0) > 0)
   );
 
   const logout = async () => {

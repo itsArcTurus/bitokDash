@@ -18,12 +18,13 @@ const CreateStandaloneSchema = z.object({
   dueAt: z.string().nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
 
   try {
-    const tasks = await listStandaloneTasksForUser(user.id);
+    const deletedOnly = new URL(req.url).searchParams.get("deleted") === "true";
+    const tasks = await listStandaloneTasksForUser(user.id, { deletedOnly });
     return jsonOk({ tasks });
   } catch (err) {
     return handleRouteError(err, "خطا در دریافت تسک‌های تکی.");

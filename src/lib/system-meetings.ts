@@ -154,6 +154,18 @@ export async function createMeeting(input: {
   }
 
   const allCircles = await systemDb.select().from(circles);
+  const isSecretary = Boolean(root && root.ownerId === input.actorId);
+  const ownsAnyBit = allCircles.some(
+    (c) => c.kind === "bit" && c.status === "active" && c.ownerId === input.actorId
+  );
+
+  if (input.audienceType === "association" && !isSecretary) {
+    throw new Error("فقط دبیر انجمن می‌تواند جلسه برای کل اعضای انجمن ثبت کند.");
+  }
+  if (input.audienceType === "core_circle" && !isSecretary && !ownsAnyBit) {
+    throw new Error("فقط دبیر یا هد بیت می‌تواند جلسهٔ حلقه اصلی ثبت کند.");
+  }
+
   let targetAttendeeIds: string[] = [];
 
   if (input.audienceType === "association") {

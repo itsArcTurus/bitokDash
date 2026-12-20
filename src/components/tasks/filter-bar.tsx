@@ -161,11 +161,20 @@ export function FilterBar({
             className="h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
           >
             <option value="">همه بیت‌ها</option>
-            {me?.bits.map((b) => (
-              <option key={b.id} value={b.id}>
-                بیت: {b.name}
-              </option>
-            ))}
+            {(me?.bits ?? [])
+              .filter((b) => {
+                if (me?.permissions.isSecretary) return true;
+                const bitCircle = me?.circles.find((c) => c.id === b.id);
+                const hasChild = me?.circles.some(
+                  (c) => c.parentId === b.id && c.permissions.canView
+                );
+                return Boolean(bitCircle?.permissions.canView || hasChild);
+              })
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  بیت: {b.name}
+                </option>
+              ))}
           </select>
 
           <select

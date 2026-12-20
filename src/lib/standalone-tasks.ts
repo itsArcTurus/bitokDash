@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
   circleMemberships,
@@ -55,14 +55,21 @@ async function assertValidAssignee(
   }
 }
 
-export async function listStandaloneTasksForUser(actorId: string) {
+export async function listStandaloneTasksForUser(
+  actorId: string,
+  options?: { deletedOnly?: boolean }
+) {
   const [{ isSecretary, ownedBitIds, bitMap }, rows, usersRows] =
     await Promise.all([
       getUserScope(actorId),
       systemDb
         .select()
         .from(standaloneTasks)
-        .where(isNull(standaloneTasks.deletedAt))
+        .where(
+          options?.deletedOnly
+            ? isNotNull(standaloneTasks.deletedAt)
+            : isNull(standaloneTasks.deletedAt)
+        )
         .orderBy(desc(standaloneTasks.updatedAt)),
       systemDb
         .select({ id: systemUsers.id, fullName: systemUsers.fullName })
@@ -73,6 +80,9 @@ export async function listStandaloneTasksForUser(actorId: string) {
 
   return rows
     .filter((t) => {
+      if (options?.deletedOnly) {
+        return isSecretary || Boolean(t.bitId && ownedBitIds.has(t.bitId));
+      }
       if (isSecretary) return true;
       if (t.bitId && ownedBitIds.has(t.bitId)) return true;
       return t.assigneeId === actorId;
@@ -149,12 +159,29 @@ export async function createStandaloneTask(input: {
 export async function updateStandaloneTask(input: {
   actorId: string;
   taskId: string;
-  action?: "complete" | "pause" | "resume" | "cancel" | "assign" | "edit";
+  action?: "complete" | "pause" | "resume" | "cancel" | "assign" | "edit" | "restore";
   title?: string;
   description?: string;
   dueAt?: string | null;
   assigneeId?: string | null;
 }) {
+  if (input.action === "restore") {
+    const [deletedTask] = await systemDb
+      .select()
+      .from(standaloneTasks)
+      .where(and(eq(standaloneTasks.id, input.taskId), isNotNull(standaloneTasks.deletedAt)));
+    if (!deletedTask) throw new Error("تسک حذف‌شده یافت نشد.");
+    const { isSecretary, ownedBitIds } = await getUserScope(input.actorId);
+    const canRestore =
+      isSecretary || Boolean(deletedTask.bitId && ownedBitIds.has(deletedTask.bitId));
+    if (!canRestore) throw new Error("مجوز بازیابی این تسک را ندارید.");
+    await systemDb
+      .update(standaloneTasks)
+      .set({ deletedAt: null, updatedAt: nowIso() })
+      .where(eq(standaloneTasks.id, deletedTask.id));
+    return;
+  }
+
   const [task] = await systemDb
     .select()
     .from(standaloneTasks)

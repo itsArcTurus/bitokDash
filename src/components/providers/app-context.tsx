@@ -87,9 +87,12 @@ export interface AppMeContext {
     isCoreCircle?: boolean;
     isAssociationMember?: boolean;
     coordinatedBitIds: string[];
+    coordinatedEventIds?: string[];
     memberBitIds: string[];
+    memberCircleIds?: string[];
     mentorBitIds: string[];
     mentorTagIds?: string[];
+    mentoredRoleIds?: string[];
     coreCircleUserIds?: string[];
     canViewAssociationOverview?: boolean;
     canViewAllTasks?: boolean;
@@ -99,6 +102,9 @@ export interface AppMeContext {
     canManageInvites: boolean;
     canViewAnyWorkload: boolean;
     canCreateAnyMeeting: boolean;
+    canManageStandaloneTasks?: boolean;
+    canViewTrash?: boolean;
+    canUseAi?: boolean;
   };
   bits: AppBit[];
   circles: AppCircle[];

@@ -60,6 +60,30 @@ async function getProfile() {
     ]);
 
   const isSecretary = Boolean(root && root.ownerId === user.id);
+  const ownedBitIds = visibleEntries
+    .filter((e) => e.circle.kind === "bit" && e.permissions.canManageCircle)
+    .map((e) => e.circle.id);
+  const coordinatedEventIds = visibleEntries
+    .filter(
+      (e) =>
+        (e.circle.kind === "event" || e.circle.kind === "workgroup") &&
+        e.permissions.canManageCircle
+    )
+    .map((e) => e.circle.id);
+  const memberBitIds = visibleEntries
+    .filter((e) => e.circle.kind === "bit" && e.isMember)
+    .map((e) => e.circle.id);
+  const memberCircleIds = visibleEntries
+    .filter((e) => e.isMember)
+    .map((e) => e.circle.id);
+  const mentoredRoleIds = visibleEntries.flatMap((e) => e.mentoredRoleIds);
+  const isCoreCircle = isSecretary || ownedBitIds.length > 0;
+  const isCoordinator = coordinatedEventIds.length > 0;
+  const isMentor = mentoredRoleIds.length > 0;
+  const canViewTrash = isSecretary || ownedBitIds.length > 0 || isCoordinator || isMentor;
+  const canUseAi = canViewTrash;
+  const canCreateAnyMeeting = isSecretary || ownedBitIds.length > 0 || isCoordinator;
+  const canManageStandaloneTasks = isSecretary || ownedBitIds.length > 0;
 
   let aiConnected = false;
   let aiProvider: "gemini" | "openai" =
@@ -85,6 +109,31 @@ async function getProfile() {
     isSecretary,
     demoSwitcherEnabled: process.env.ENABLE_DEMO_SWITCHER === "true" && isDemoAccount(user.id, user.username),
     canManageInvites: Boolean(inviteScope),
+    permissions: {
+      associationRole: isSecretary ? "secretary" : isCoreCircle ? "core_member" : "member",
+      isSecretary,
+      isCoreCircle,
+      isAssociationMember: !isSecretary && memberCircleIds.filter((id) => id !== root?.id).length === 0 && !isCoordinator && !isMentor,
+      coordinatedBitIds: ownedBitIds,
+      coordinatedEventIds,
+      memberBitIds,
+      memberCircleIds,
+      mentorBitIds: [],
+      mentorTagIds: mentoredRoleIds,
+      mentoredRoleIds,
+      coreCircleUserIds: [],
+      canViewAssociationOverview: true,
+      canViewAllTasks: isSecretary,
+      canViewMeetings: true,
+      canManageBits: isSecretary,
+      canManageTerms: isSecretary,
+      canManageInvites: Boolean(inviteScope),
+      canViewAnyWorkload: isCoreCircle || isCoordinator || isMentor,
+      canCreateAnyMeeting,
+      canManageStandaloneTasks,
+      canViewTrash,
+      canUseAi,
+    },
     unreadNotificationsCount: Number(unreadRows[0]?.count ?? 0),
     unreadMessagesCount: Number(unreadMsgRows[0]?.count ?? 0),
     pendingReviewRequestsCount: Number(pendingReqRows[0]?.count ?? 0),

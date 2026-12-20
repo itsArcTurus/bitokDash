@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb as db } from "@/db/system-db";
 import {
+  circleRoles,
   eventTasks as tasks,
   prerequisites as links,
   systemAudit,
@@ -23,19 +24,43 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("eventId");
   const entries = await getVisibleCirclesForUser(user.id);
   if (!id) {
-    const ids = entries
-      .filter(
-        (e) => e.permissions.canManageCircle && e.circle.status === "active",
-      )
-      .map((e) => e.circle.id);
-    return jsonOk({
-      removed: ids.length
-        ? await db
-            .select()
-            .from(tasks)
-            .where(and(inArray(tasks.eventId, ids), isNotNull(tasks.deletedAt)))
-        : [],
-    });
+    const activeEntries = entries.filter(
+      (e) =>
+        e.circle.status === "active" &&
+        (e.permissions.canManageCircle || e.mentoredRoleIds.length > 0)
+    );
+    if (activeEntries.length === 0) {
+      return jsonOk({ removed: [] });
+    }
+    const ids = activeEntries.map((e) => e.circle.id);
+    const entryMap = new Map(activeEntries.map((e) => [e.circle.id, e]));
+    const [deletedRows, roleRows] = await Promise.all([
+      db
+        .select()
+        .from(tasks)
+        .where(and(inArray(tasks.eventId, ids), isNotNull(tasks.deletedAt))),
+      db
+        .select({ id: circleRoles.id, title: circleRoles.title })
+        .from(circleRoles)
+        .where(inArray(circleRoles.circleId, ids)),
+    ]);
+    const roleMap = new Map(roleRows.map((r) => [r.id, r.title]));
+    const scopedDeleted = deletedRows
+      .filter((t) => {
+        const entry = entryMap.get(t.eventId);
+        if (!entry) return false;
+        if (entry.permissions.canManageCircle) return true;
+        return Boolean(t.roleId && entry.mentoredRoleIds.includes(t.roleId));
+      })
+      .map((t) => {
+        const entry = entryMap.get(t.eventId);
+        return {
+          ...t,
+          eventTitle: entry?.circle.title ?? "رویداد",
+          roleTitle: t.roleId ? roleMap.get(t.roleId) ?? null : null,
+        };
+      });
+    return jsonOk({ removed: scopedDeleted });
   }
   const scope = entries.find((e) => e.circle.id === id);
   if (
@@ -77,7 +102,14 @@ export async function POST(req: Request) {
   const scope = (await getVisibleCirclesForUser(user.id)).find(
     (e) => e.circle.id === task?.eventId,
   );
-  if (!scope?.permissions.canManageCircle || scope.circle.status !== "active")
+  const allowedByMentor =
+    input.action !== "plan" &&
+    Boolean(task?.roleId && scope?.mentoredRoleIds.includes(task.roleId));
+  if (
+    !scope ||
+    scope.circle.status !== "active" ||
+    (!scope.permissions.canManageCircle && !allowedByMentor)
+  )
     return jsonErr("مجوز ندارید", 403);
   const now = new Date().toISOString();
   try {

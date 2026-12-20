@@ -10,21 +10,29 @@ import { formatJalali, toPersianDigits } from "@/lib/jalali";
 
 const ACTION_LABELS: Record<string, string> = {
   "task.created": "ایجاد تسک",
-  "task.batch_created_from_goal": "تولید گروهی تسک از هدف",
   "task.completed": "تکمیل تسک",
-  "task.blocked": "توقف تسک",
-  "task.pause_requested": "درخواست وقفه / انصراف",
   "task.cancelled": "لغو تسک",
-  "task.in_progress": "ادامه / بازگشت به در حال انجام",
-  "task.assignee_changed": "تغییر مسئول تسک",
-  "task.soft_deleted": "حذف امن تسک",
-  "task.restored": "بازیابی تسک",
-  "bit.created": "ساخت بیت جدید",
-  "bit_member.updated": "تغییر عضویت بیت",
-  "tag.created": "ساخت تگ رویداد",
-  "term.created": "شروع دوره جدید",
-  "term.archived": "بستن دوره",
-  "term.reopened": "بازگشایی دوره",
+  "task.reassigned": "تغییر مسئول تسک",
+  "task.assigned": "واگذاری تسک",
+  "task.resumed": "ازسرگیری تسک",
+  "task.remove": "حذف امن تسک",
+  "task.restore": "بازیابی تسک",
+  "task.request_created": "درخواست وقفه / انصراف",
+  "task.request_resolved": "تعیین تکلیف درخواست",
+  "circle.created": "ایجاد دایره / رویداد",
+  "circle.updated": "ویرایش دایره / رویداد",
+  "circle.completed": "تکمیل رویداد",
+  "circle.archived": "آرشیو رویداد",
+  "member.added": "افزودن عضو به دایره",
+  "member.left": "خروج عضو از دایره",
+  "role.created": "ساخت نقش کاری",
+  "role.updated": "ویرایش نقش / منتور",
+  "role.member_added": "افزودن عضو به نقش",
+  "role.member_removed": "حذف عضو از نقش",
+  "collaboration.created": "ثبت همکاری بین‌بیتی",
+  "meeting.created": "ثبت جلسه",
+  "meeting.deleted": "حذف جلسه",
+  "term.started": "شروع دوره جدید",
   "invite.created": "ساخت لینک دعوت",
   "invite.redeemed": "عضویت با لینک دعوت",
 };
@@ -42,6 +50,7 @@ interface AuditLogItem {
 interface CouncilSummaryReport {
   termName: string;
   generatedAtJalali: string;
+  scopeLabel?: string;
   summary: {
     total: number;
     completed: number;
@@ -78,22 +87,38 @@ export default function ReportsPage() {
   }, [selectedTermId]);
 
   const exportCsv = async () => {
-    const res = await fetch(
-      `/api/tasks?termId=${encodeURIComponent(selectedTermId || "")}`
-    );
-    const d = await res.json();
-    const rows = d.tasks ?? [];
-    const header = ["عنوان", "بیت", "مسئول", "وضعیت", "اولویت", "ددلاین"];
+    const [evRes, stRes] = await Promise.all([
+      fetch("/api/tasks", { cache: "no-store" }),
+      fetch("/api/standalone-tasks", { cache: "no-store" }),
+    ]);
+    const evRows = evRes.ok ? (await evRes.json()).tasks ?? [] : [];
+    const stRows = stRes.ok ? (await stRes.json()).tasks ?? [] : [];
+    const combined = [
+      ...evRows.map((t: { title: string; eventTitle?: string; assigneeName?: string | null; status: string; dueAt?: string | null }) => ({
+        title: t.title,
+        scope: t.eventTitle || "رویداد",
+        assigneeName: t.assigneeName ?? "بدون مسئول",
+        status: t.status,
+        dueAt: t.dueAt ?? null,
+      })),
+      ...stRows.map((t: { title: string; bitTitle?: string; assigneeName?: string | null; status: string; dueAt?: string | null }) => ({
+        title: t.title,
+        scope: t.bitTitle || "تسک تکی",
+        assigneeName: t.assigneeName ?? "بدون مسئول",
+        status: t.status,
+        dueAt: t.dueAt ?? null,
+      })),
+    ];
+    const header = ["عنوان", "محدوده / رویداد", "مسئول", "وضعیت", "موعد"];
     const csvLines = [
       header.join(","),
-      ...rows.map((t: { title: string; bitName: string; assigneeName: string | null; status: string; priority: string; deadline: string | null }) =>
+      ...combined.map((t) =>
         [
           `"${String(t.title).replace(/"/g, '""')}"`,
-          `"${t.bitName}"`,
-          `"${t.assigneeName ?? "بدون مسئول"}"`,
+          `"${String(t.scope).replace(/"/g, '""')}"`,
+          `"${String(t.assigneeName).replace(/"/g, '""')}"`,
           `"${t.status}"`,
-          `"${t.priority}"`,
-          `"${formatJalali(t.deadline, "numeric")}"`,
+          `"${formatJalali(t.dueAt, "numeric")}"`,
         ].join(",")
       ),
     ];
@@ -149,6 +174,7 @@ export default function ReportsPage() {
                   <FileText className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
                   <h2 className="text-sm font-bold">
                     خلاصه دوره {council.termName}
+                    {council.scopeLabel ? ` · ${council.scopeLabel}` : ""}
                   </h2>
                 </div>
                 <span className="text-xs text-[var(--ink-muted)] tabular-nums">

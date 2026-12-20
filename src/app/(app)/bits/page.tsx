@@ -2,13 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Layers, Plus, Users } from "lucide-react";
+import { ArrowLeft, Layers, Lock, Plus, Users } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { ROLE_LABELS } from "@/lib/constants";
 import { toPersianDigits } from "@/lib/jalali";
 
 interface BitWithStats {
@@ -17,6 +16,9 @@ interface BitWithStats {
   slug: string;
   description: string;
   color: string;
+  ownerName?: string;
+  canAccessDetail?: boolean;
+  canManage?: boolean;
   members: Array<{
     id: string;
     userId: string;
@@ -31,7 +33,7 @@ interface BitWithStats {
     blocked: number;
     overdue: number;
     completionRate: number;
-  };
+  } | null;
 }
 
 export default function BitsPage() {
@@ -117,79 +119,111 @@ export default function BitsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {bits.map((b) => (
-            <Link
-              key={b.id}
-              href={`/bits/${b.slug}`}
-              className="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="flex h-9 w-9 items-center justify-center rounded-xl text-white shrink-0"
-                      style={{ backgroundColor: b.color }}
-                    >
-                      <Layers className="h-4 w-4" strokeWidth={1.75} />
-                    </div>
-                    <div>
-                      <h2 className="text-sm font-bold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors">
-                        {b.name}
-                      </h2>
-                      <p className="text-xs text-[var(--ink-muted)] line-clamp-1 mt-0.5">
-                        {b.description || "تیم تخصصی انجمن"}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowLeft
-                    className="h-4 w-4 text-[var(--ink-subtle)] group-hover:text-[var(--accent)] transition-colors shrink-0"
-                    strokeWidth={1.75}
-                  />
-                </div>
-
-                <div className="mt-4">
-                  <div className="flex items-center justify-between text-xs mb-1.5 tabular-nums">
-                    <span className="text-[var(--ink-muted)]">
-                      {toPersianDigits(b.stats.completed)} تکمیل ·{" "}
-                      {toPersianDigits(b.stats.active)} باز ·{" "}
-                      {toPersianDigits(b.stats.overdue)} عقب‌افتاده
-                    </span>
-                    <span className="font-bold text-[var(--ink-primary)]">
-                      {toPersianDigits(b.stats.completionRate)}٪
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${b.stats.completionRate}%`,
-                        backgroundColor: b.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-xs">
-                <div className="flex items-center gap-1.5 text-[var(--ink-muted)]">
-                  <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{toPersianDigits(b.members.length)} عضو</span>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {b.members
-                    .filter((m) => m.role === "coordinator")
-                    .map((c) => (
-                      <span
-                        key={c.id}
-                        className="rounded-full bg-[var(--bg-recessed)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)]"
+          {bits.map((b) => {
+            const canEnter = b.canAccessDetail !== false && b.stats !== null;
+            const CardInner = (
+              <>
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className="flex h-9 w-9 items-center justify-center rounded-xl text-white shrink-0"
+                        style={{ backgroundColor: b.color }}
                       >
-                        {ROLE_LABELS.coordinator}: {c.fullName}
+                        <Layers className="h-4 w-4" strokeWidth={1.75} />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-bold text-[var(--ink-primary)] group-hover:text-[var(--accent)] transition-colors">
+                          {b.name}
+                        </h2>
+                        <p className="text-xs text-[var(--ink-muted)] line-clamp-1 mt-0.5">
+                          {b.description || "تیم تخصصی انجمن"}
+                        </p>
+                      </div>
+                    </div>
+                    {canEnter ? (
+                      <ArrowLeft
+                        className="h-4 w-4 text-[var(--ink-subtle)] group-hover:text-[var(--accent)] transition-colors shrink-0"
+                        strokeWidth={1.75}
+                      />
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-recessed)] px-2 py-0.5 text-[10px] text-[var(--ink-muted)] shrink-0">
+                        <Lock className="h-3 w-3" />
+                        <span>محدود به اعضا</span>
                       </span>
-                    ))}
+                    )}
+                  </div>
+
+                  {canEnter && b.stats ? (
+                    <div className="mt-4">
+                      <div className="flex items-center justify-between text-xs mb-1.5 tabular-nums">
+                        <span className="text-[var(--ink-muted)]">
+                          {toPersianDigits(b.stats.completed)} تکمیل ·{" "}
+                          {toPersianDigits(b.stats.active)} باز ·{" "}
+                          {toPersianDigits(b.stats.overdue)} عقب‌افتاده
+                        </span>
+                        <span className="font-bold text-[var(--ink-primary)]">
+                          {toPersianDigits(b.stats.completionRate)}٪
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[var(--bg-recessed)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${b.stats.completionRate}%`,
+                            backgroundColor: b.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-[11px] text-[var(--ink-muted)]">
+                      آمار و جزئیات داخلی این بیت فقط برای دبیر، هد بیت و اعضای مرتبط قابل مشاهده است.
+                    </div>
+                  )}
                 </div>
-              </div>
-            </Link>
-          ))}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-xs">
+                  <div className="flex items-center gap-1.5 text-[var(--ink-muted)]">
+                    <Users className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>
+                      {canEnter
+                        ? `${toPersianDigits(b.members.length)} عضو`
+                        : "دسترسی طبق ماتریس نقش"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {b.ownerName && (
+                      <span className="rounded-full bg-[var(--bg-recessed)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-primary)]">
+                        هد بیت: {b.ownerName}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </>
+            );
+
+            if (!canEnter) {
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 p-5 flex flex-col justify-between gap-4 opacity-85"
+                >
+                  {CardInner}
+                </div>
+              );
+            }
+
+            return (
+              <Link
+                key={b.id}
+                href={`/bits/${b.slug}`}
+                className="group rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4"
+              >
+                {CardInner}
+              </Link>
+            );
+          })}
         </div>
       )}
 

@@ -140,11 +140,14 @@ function MeetingsPageInner() {
             durationMinutes: Number(m.durationMinutes ?? 60),
             audienceType:
               m.audienceType === "circle" ? "bit" : (m.audienceType as "association" | "bit" | "custom") ?? "association",
-            bitId: (m.bitId as string | null) ?? (m.circleId as string | null) ?? null,
-            bitName: (m.bitName as string | null) ?? null,
-            bitColor: (m.bitColor as string | null) ?? "#254EDB",
-            tagId: (m.tagId as string | null) ?? null,
-            tagName: (m.tagName as string | null) ?? null,
+            bitId: (m.circleId as string | null) ?? null,
+            bitName: (m.circleTitle as string | null) ?? null,
+            bitColor: "#254EDB",
+            tagId: null,
+            tagName: null,
+            createdById: String(m.createdById ?? ""),
+            creatorName: String(m.creatorName ?? ""),
+            canManage: Boolean(m.canManage),
             myStatus: (m.myStatus as "invited" | "accepted" | "declined" | null) ?? "accepted",
             isMyMeeting: Boolean(m.isMyMeeting ?? true),
             attendees: Array.isArray(m.attendees) ? m.attendees : [],
@@ -159,7 +162,15 @@ function MeetingsPageInner() {
         const td = await tasksRes.json();
         setTasks(
           (td.tasks ?? []).map((t: Record<string, unknown>) =>
-            normalizeLegacyTask(t, selectedTermId)
+            normalizeLegacyTask(
+              {
+                ...t,
+                bitId: t.eventId ?? "",
+                bitName: t.eventTitle ?? "رویداد",
+                deadline: t.dueAt ?? null,
+              },
+              selectedTermId
+            )
           )
         );
       }
@@ -773,7 +784,7 @@ function MeetingsPageInner() {
 
       <TaskDetailDrawer
         taskId={focusedTaskId}
-        allTasks={tasks}
+        v2Mode
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadData}
         onSelectTask={(id) => setFocusedTaskId(id)}

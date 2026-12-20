@@ -37,17 +37,24 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { JalaliDatePicker } from "@/components/ui/jalali-date-picker";
 import { SearchableTaskSelect } from "@/components/ui/searchable-task-select";
-import { TASK_STATUS_META } from "@/lib/constants";
 
 interface QuickTask {
   id: string;
   title: string;
-  bitId: string;
-  bitName: string;
-  status: keyof typeof TASK_STATUS_META;
+  eventId: string;
+  eventTitle?: string;
+  bitName?: string;
+  status: "in_progress" | "unassigned" | "paused" | "completed" | "cancelled";
   assigneeId: string | null;
-  tags?: Array<{ id: string; name: string }>;
 }
+
+const V2_STATUS_SHORT: Record<QuickTask["status"], string> = {
+  in_progress: "در حال انجام",
+  unassigned: "بدون مسئول",
+  paused: "متوقف",
+  completed: "تکمیل‌شده",
+  cancelled: "لغوشده",
+};
 
 interface PaletteItem {
   id: string;
@@ -92,7 +99,7 @@ export function CommandPalette({
   onOpenAskAi?: (initialMessage?: string) => void;
 }) {
   const router = useRouter();
-  const { me, selectedTermId, switchAssociation } = useApp();
+  const { me, switchAssociation } = useApp();
   const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
 
@@ -112,7 +119,6 @@ export function CommandPalette({
   const [newAssigneeId, setNewAssigneeId] = useState("");
   const [newDeadline, setNewDeadline] = useState<string | null>(null);
   const [newPrereqId, setNewPrereqId] = useState("");
-  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
   const [creatingTask, setCreatingTask] = useState(false);
 
   const creatableBits = useMemo(() => {
@@ -122,7 +128,23 @@ export function CommandPalette({
     return me.bits.filter((b) => coordSet.has(b.id));
   }, [me]);
 
-  const canCreate = creatableBits.length > 0;
+  const manageableEvents = useMemo(() => {
+    if (!me) return [];
+    return (me.circles ?? [])
+      .filter(
+        (c) =>
+          (c.kind === "event" || c.kind === "workgroup") &&
+          c.status === "active" &&
+          c.permissions.canManageCircle
+      )
+      .map((c) => ({ id: c.id, name: c.title }));
+  }, [me]);
+
+  const canCreateEventTask = manageableEvents.length > 0;
+  const canCreateStandalone = Boolean(me?.permissions.canManageStandaloneTasks);
+  const canCreate = canCreateEventTask || canCreateStandalone;
+  const canUseAi = Boolean(me?.permissions.canUseAi);
+  const canViewTrash = Boolean(me?.permissions.canViewTrash);
 
   useEffect(() => {
     if (!open) return;
@@ -130,24 +152,17 @@ export function CommandPalette({
     setActiveIdx(0);
     setMode("command");
     setNewTitle("");
-    setNewTagId("");
+    setNewTagId(manageableEvents[0]?.id ?? "");
     setNewPriority("normal");
     setNewAssigneeId("");
     setNewDeadline(null);
     setNewPrereqId("");
     setNewBitId(creatableBits[0]?.id ?? "");
 
-    Promise.all([
-      fetch("/api/tasks", { cache: "no-store" }).then((r) =>
-        r.ok ? r.json() : { tasks: [] }
-      ),
-      fetch("/api/tags", { cache: "no-store" }).then((r) =>
-        r.ok ? r.json() : { tags: [] }
-      ),
-    ])
-      .then(([td, tgd]) => {
+    fetch("/api/tasks", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { tasks: [] }))
+      .then((td) => {
         setTasks(td.tasks ?? []);
-        setTags(tgd.tags ?? []);
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -168,42 +183,65 @@ export function CommandPalette({
       deadline?: string | null;
       prereqId?: string;
     }) => {
+      const targetEventId = opts.tagId || (!canCreateStandalone ? manageableEvents[0]?.id : "");
       const bitId = opts.bitId || creatableBits[0]?.id;
       const title = opts.title.trim();
       if (!title || title.length < 2) {
         showToast("عنوان تسک باید حداقل ۲ کاراکتر باشد.", "error");
         return;
       }
-      if (!bitId) {
-        showToast("شما مجوز ساخت تسک در هیچ بیتی ندارید.", "error");
-        return;
-      }
 
       setCreatingTask(true);
       try {
-        const res = await fetch("/api/tasks", {
+        if (targetEventId) {
+          const res = await fetch(`/api/circles/${encodeURIComponent(targetEventId)}/tasks`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title,
+              assigneeId: opts.assigneeId || null,
+              dueAt: opts.deadline ?? null,
+            }),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showToast(d.error || "ساخت تسک در رویداد ناموفق بود.", "error");
+            return;
+          }
+          const evName = manageableEvents.find((e) => e.id === targetEventId)?.name ?? "رویداد";
+          showToast(`تسک «${title}» در ${evName} ساخته شد.`, "success", {
+            label: "مشاهده رویداد",
+            href: `/events/${encodeURIComponent(targetEventId)}`,
+          });
+          notifyDataChanged();
+          onClose();
+          return;
+        }
+
+        if (!canCreateStandalone || (!bitId && !me?.permissions.isSecretary)) {
+          showToast("شما مجوز ساخت تسک تکی در این محدوده ندارید.", "error");
+          return;
+        }
+
+        const res = await fetch("/api/standalone-tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title,
-            bitId,
-            termId: selectedTermId ?? undefined,
-            priority: opts.priority ?? "normal",
+            bitId: bitId || null,
             assigneeId: opts.assigneeId || null,
-            deadline: opts.deadline ?? null,
-            tagIds: opts.tagId ? [opts.tagId] : [],
-            dependsOnTaskIds: opts.prereqId ? [opts.prereqId] : [],
+            dueAt: opts.deadline ?? null,
           }),
         });
-        const d = await res.json();
+        const d = await res.json().catch(() => ({}));
         if (!res.ok) {
-          showToast(d.error || "ساخت تسک ناموفق بود.", "error");
+          showToast(d.error || "ساخت تسک تکی ناموفق بود.", "error");
           return;
         }
         const bitName =
-          creatableBits.find((b) => b.id === bitId)?.name ?? "بیت";
-        const createdId = d.task?.id ?? d.id;
-        showToast(`تسک «${title}» در ${bitName} ساخته شد.`, "success", {
+          creatableBits.find((b) => b.id === bitId)?.name ?? "انجمن";
+        const createdId = d.id;
+        showToast(`تسک تکی «${title}» در ${bitName} ساخته شد.`, "success", {
           label: "مشاهده تسک",
           href: createdId ? `/tasks?focus=${encodeURIComponent(createdId)}` : "/tasks",
         });
@@ -213,19 +251,25 @@ export function CommandPalette({
         setCreatingTask(false);
       }
     },
-    [creatableBits, selectedTermId, showToast, notifyDataChanged, onClose]
+    [
+      canCreateStandalone,
+      creatableBits,
+      manageableEvents,
+      me?.permissions.isSecretary,
+      showToast,
+      notifyDataChanged,
+      onClose,
+    ]
   );
 
   const completeTaskNow = useCallback(
     async (task: QuickTask) => {
       setBusyId(task.id);
       try {
-        const res = await fetch(`/api/tasks/${task.id}/status`, {
+        const res = await fetch(`/api/tasks/${encodeURIComponent(task.id)}/complete`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "completed" }),
         });
-        const d = await res.json();
+        const d = await res.json().catch(() => ({}));
         if (!res.ok) {
           showToast(d.error || "تکمیل تسک ناموفق بود.", "error");
           return;
@@ -250,20 +294,14 @@ export function CommandPalette({
       const res = await fetch("/api/invites", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label: "دعوت سریع از خط فرمان",
-          bitId: null,
-          bitRole: null,
-          maxUses: 10,
-          expiresInDays: 30,
-        }),
+        body: JSON.stringify({}),
       });
-      const d = await res.json();
-      if (!res.ok || !d.token) {
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.path) {
         showToast(d.error || "ساخت لینک دعوت ناموفق بود.", "error");
         return;
       }
-      const url = `${window.location.origin}/invite/${d.token}`;
+      const url = `${window.location.origin}${d.path}`;
       try {
         await navigator.clipboard.writeText(url);
         showToast("لینک دعوت ساخته شد و در حافظه کپی شد.", "success");
@@ -357,7 +395,7 @@ export function CommandPalette({
 
     const parsedTaskTitle = canCreate ? parseQuickTaskCommand(q) : null;
 
-    if (q.length >= 4) {
+    if (canUseAi && q.length >= 4) {
       list.push({
         id: "cmd-ai-router",
         group: "دستیار هوشمند",
@@ -395,7 +433,7 @@ export function CommandPalette({
       });
     }
 
-    if (canCreate && onOpenAiStudio) {
+    if (canCreate && onOpenAiStudio && canUseAi) {
       list.push({
         id: "act-ai-studio",
         group: "عملیات سریع",
@@ -509,31 +547,32 @@ export function CommandPalette({
         (t) =>
           !qLower ||
           t.title.toLowerCase().includes(qLower) ||
-          t.bitName.toLowerCase().includes(qLower)
+          (t.eventTitle ?? t.bitName ?? "").toLowerCase().includes(qLower)
       )
       .slice(0, qLower ? 8 : 4)
       .forEach((t) => {
+        const circleEntry = me?.circles.find((c) => c.id === t.eventId);
         const canQuickComplete =
           t.status !== "completed" &&
           t.status !== "cancelled" &&
-          (Boolean(me?.permissions.isSecretary) ||
-            (me?.permissions.coordinatedBitIds.includes(t.bitId) ?? false) ||
+          Boolean(t.assigneeId) &&
+          (Boolean(circleEntry?.permissions.canManageCircle) ||
             t.assigneeId === me?.user.id);
 
         list.push({
           id: `task-${t.id}`,
-          group: "تسک‌ها",
+          group: "تسک‌های رویداد",
           label: t.title,
-          hint: `${t.bitName} · ${TASK_STATUS_META[t.status].shortLabel}`,
+          hint: `${t.eventTitle ?? t.bitName ?? "رویداد"} · ${V2_STATUS_SHORT[t.status]}`,
           icon:
-            t.status === "blocked"
+            t.status === "paused"
               ? AlertTriangle
               : t.status === "completed"
                 ? CheckCircle2
                 : CheckSquare,
           run: () => {
             onClose();
-            router.push(`/tasks?focus=${t.id}`);
+            router.push(`/events/${encodeURIComponent(t.eventId)}`);
           },
           quickAction: canQuickComplete
             ? {
@@ -570,16 +609,24 @@ export function CommandPalette({
         });
       });
 
-    // 6. Matching Bits
+    // 6. Matching Accessible Bits
     (me?.bits ?? [])
-      .filter((b) => !qLower || b.name.toLowerCase().includes(qLower))
+      .filter((b) => {
+        if (qLower && !b.name.toLowerCase().includes(qLower)) return false;
+        if (me?.permissions.isSecretary) return true;
+        const bitCircle = me?.circles.find((c) => c.id === b.id);
+        const hasChildEvent = me?.circles.some(
+          (c) => c.parentId === b.id && c.permissions.canView
+        );
+        return Boolean(bitCircle?.permissions.canView || hasChildEvent);
+      })
       .slice(0, 5)
       .forEach((b) => {
         list.push({
           id: `bit-${b.id}`,
           group: "بیت‌ها",
           label: `بیت ${b.name}`,
-          hint: "مشاهده تیم و تسک‌ها",
+          hint: "مشاهده تیم و جزئیات",
           icon: Layers,
           run: () => {
             onClose();
@@ -591,25 +638,28 @@ export function CommandPalette({
     // 7. Pages
     const pages = [
       { href: "/", label: "خانه (برنامه امروز و رویدادها)", icon: Home },
-      { href: "/dashboard", label: "داشبورد تحلیلی زنده", icon: LayoutDashboard },
+      { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
       { href: "/meetings", label: "جلسات داخلی و تقویم شمسی", icon: CalendarClock },
-      { href: "/tags", label: "رویدادها و مسیر بحرانی", icon: Tag },
+      { href: "/events", label: "فهرست رویدادها و کارگروه‌ها", icon: Layers },
+      { href: "/tags", label: "نقش‌ها و منتورها", icon: Tag },
       {
         href: "/tasks",
-        label: "فضای کار تسک‌ها (کانبان / جدول / تقویم)",
+        label: "فهرست تسک‌های تکی",
         icon: CheckSquare,
       },
       { href: "/members", label: "لیست اعضای انجمن", icon: Users },
       { href: "/bits", label: "بیت‌ها و تیم‌های تخصصی", icon: Layers },
       {
         href: "/reports",
-        label: "گزارش شورا و تاریخچه تغییرات",
+        label: "گزارش‌ها و تاریخچه تغییرات",
         icon: FileBarChart2,
       },
-      { href: "/trash", label: "حذف‌شده‌ها و بازیابی", icon: Trash2 },
+      ...(canViewTrash
+        ? [{ href: "/trash", label: "حذف‌شده‌ها و بازیابی", icon: Trash2 }]
+        : []),
       {
         href: "/settings",
-        label: "تنظیمات، اطلاعات انجمن و کلید AI",
+        label: "تنظیمات و پروفایل",
         icon: Settings,
       },
     ];
@@ -667,6 +717,8 @@ export function CommandPalette({
     theme,
     canCreate,
     creatableBits,
+    canUseAi,
+    canViewTrash,
     aiRouting,
     onClose,
     onOpenAiStudio,
@@ -797,8 +849,10 @@ export function CommandPalette({
                     }}
                     className="h-9 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--accent)]"
                   >
-                    <option value="">رویداد: بدون رویداد (تسک تکی)</option>
-                    {tags.map((tg) => (
+                    {canCreateStandalone && (
+                      <option value="">رویداد: بدون رویداد (تسک تکی)</option>
+                    )}
+                    {manageableEvents.map((tg) => (
                       <option key={tg.id} value={tg.id}>
                         رویداد: {tg.name}
                       </option>
@@ -847,12 +901,9 @@ export function CommandPalette({
                     placeholder="پیش‌نیاز (اختیاری): جستجو و انتخاب تسک..."
                     value={newPrereqId}
                     onChange={setNewPrereqId}
-                    tasks={tasks.filter((t) => {
-                      if (newTagId) {
-                        return t.tags?.some((tg) => tg.id === newTagId);
-                      }
-                      return !newBitId || t.bitId === newBitId;
-                    })}
+                    tasks={tasks
+                      .filter((t) => !newTagId || t.eventId === newTagId)
+                      .map((t) => ({ id: t.id, title: t.title, bitName: t.eventTitle ?? t.bitName ?? "" }))}
                   />
                 </div>
 

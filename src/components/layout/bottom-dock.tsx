@@ -73,28 +73,25 @@ export function BottomDock({
       .catch(() => {});
   }, [openMenu, commsTab]);
 
-  const canSeeTrash =
-    me?.permissions.isSecretary ||
-    (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
-  const isCoreCircle = Boolean(me?.permissions.isCoreCircle);
+  const canSeeTrash = Boolean(
+    me?.permissions.canViewTrash ??
+      (me?.permissions.isSecretary ||
+        (me?.permissions.coordinatedBitIds.length ?? 0) > 0 ||
+        (me?.permissions.coordinatedEventIds?.length ?? 0) > 0 ||
+        (me?.permissions.mentoredRoleIds?.length ?? 0) > 0)
+  );
 
   const modules = [
     { href: "/", label: "خانه (برنامه امروز)", icon: Home },
-    ...(isCoreCircle
-      ? [
-          { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
-          { href: "/meetings", label: "تقویم و جلسات انجمن", icon: CalendarClock },
-        ]
-      : []),
+    { href: "/dashboard", label: "داشبورد تحلیلی", icon: LayoutDashboard },
+    { href: "/meetings", label: "تقویم و جلسات انجمن", icon: CalendarClock },
     { href: "/tasks", label: "فهرست تسک‌ها", icon: CheckSquare },
     { href: "/events", label: "فهرست رویدادها", icon: FolderKanban },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
     { href: "/tags", label: "نقش‌ها و منتورها", icon: Tag },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },
     { href: "/members", label: "اعضای انجمن", icon: Users },
-    ...(isCoreCircle
-      ? [{ href: "/reports", label: "گزارش شورا", icon: FileBarChart2 }]
-      : []),
+    { href: "/reports", label: "گزارش‌ها", icon: FileBarChart2 },
     ...(canSeeTrash
       ? [{ href: "/trash", label: "حذف‌شده‌ها", icon: Trash2 }]
       : []),
@@ -130,7 +127,7 @@ export function BottomDock({
                     : m.href.includes("?")
                       ? false
                       : pathname === m.href ||
-                        (m.href === "/tags" && pathname.startsWith("/events"));
+                        (m.href === "/events" && pathname.startsWith("/events/"));
                 return (
                   <Link
                     key={m.href}

@@ -12,6 +12,7 @@ interface CouncilReportFull {
   associationName: string;
   termName: string;
   generatedAtJalali: string;
+  scopeLabel?: string;
   summary: {
     total: number;
     completed: number;
@@ -93,7 +94,9 @@ export default function CouncilPrintPage() {
         </header>
 
         <section>
-          <h2 className="text-base font-bold mb-3">خلاصه وضعیت کل انجمن</h2>
+          <h2 className="text-base font-bold mb-3">
+            {report.scopeLabel || "خلاصه وضعیت محدوده دسترسی"}
+          </h2>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-center">
             {[
               { label: "کل تسک‌ها", value: report.summary.total },
@@ -118,31 +121,33 @@ export default function CouncilPrintPage() {
           </div>
         </section>
 
-        <section>
-          <h2 className="text-base font-bold mb-3">وضعیت بیت‌های تخصصی</h2>
-          <table className="w-full text-right text-xs border border-[var(--border-hairline)]">
-            <thead className="bg-[var(--bg-recessed)]/60">
-              <tr>
-                <th className="p-2.5 border-b border-[var(--border-hairline)]">بیت</th>
-                <th className="p-2.5 border-b border-[var(--border-hairline)]">کل تسک‌ها</th>
-                <th className="p-2.5 border-b border-[var(--border-hairline)]">تکمیل‌شده</th>
-                <th className="p-2.5 border-b border-[var(--border-hairline)]">باز</th>
-                <th className="p-2.5 border-b border-[var(--border-hairline)]">درصد پیشرفت</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-hairline)] tabular-nums">
-              {report.bitSummaries.map((b) => (
-                <tr key={b.name}>
-                  <td className="p-2.5 font-semibold">{b.name}</td>
-                  <td className="p-2.5">{toPersianDigits(b.total)}</td>
-                  <td className="p-2.5">{toPersianDigits(b.completed)}</td>
-                  <td className="p-2.5">{toPersianDigits(b.active)}</td>
-                  <td className="p-2.5 font-bold">{toPersianDigits(b.progress)}٪</td>
+        {report.bitSummaries.length > 0 && (
+          <section>
+            <h2 className="text-base font-bold mb-3">وضعیت بیت‌های مجاز</h2>
+            <table className="w-full text-right text-xs border border-[var(--border-hairline)]">
+              <thead className="bg-[var(--bg-recessed)]/60">
+                <tr>
+                  <th className="p-2.5 border-b border-[var(--border-hairline)]">بیت</th>
+                  <th className="p-2.5 border-b border-[var(--border-hairline)]">کل تسک‌ها</th>
+                  <th className="p-2.5 border-b border-[var(--border-hairline)]">تکمیل‌شده</th>
+                  <th className="p-2.5 border-b border-[var(--border-hairline)]">باز</th>
+                  <th className="p-2.5 border-b border-[var(--border-hairline)]">درصد پیشرفت</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-hairline)] tabular-nums">
+                {report.bitSummaries.map((b) => (
+                  <tr key={b.name}>
+                    <td className="p-2.5 font-semibold">{b.name}</td>
+                    <td className="p-2.5">{toPersianDigits(b.total)}</td>
+                    <td className="p-2.5">{toPersianDigits(b.completed)}</td>
+                    <td className="p-2.5">{toPersianDigits(b.active)}</td>
+                    <td className="p-2.5 font-bold">{toPersianDigits(b.progress)}٪</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
 
         {report.eventSummaries.length > 0 && (
           <section>

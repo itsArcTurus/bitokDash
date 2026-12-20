@@ -1,10 +1,28 @@
-import { getCurrentSystemUser, jsonErr, jsonOk } from "@/lib/system-auth";
+import { inArray } from "drizzle-orm";
+import { systemDb } from "@/db/system-db";
+import { prerequisites } from "@/db/system-schema";
+import {
+  getCurrentSystemUser,
+  handleRouteError,
+  jsonErr,
+  jsonOk,
+} from "@/lib/system-auth";
 import {
   buildArchifyWorkflowJson,
   computeEventCriticalPath,
   type CriticalPathTaskInput,
 } from "@/lib/critical-path";
-import { DEMO_TAGS } from "@/lib/legacy-demo-data";
+import { getCircleChain, getCirclePermissions } from "@/lib/system-permissions";
+import { listTasksForUser } from "@/lib/system-tasks";
+
+const BIT_COLORS: Record<string, string> = {
+  bitmedia: "#EC4899",
+  bitchallenge: "#254EDB",
+  bitlearn: "#0D9488",
+  bitroad: "#D97706",
+  bitalk: "#7C3AED",
+  zerobit: "#475569",
+};
 
 export async function GET(
   _req: Request,
@@ -12,94 +30,88 @@ export async function GET(
 ) {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
-  const { id } = await context.params;
-  const tag = DEMO_TAGS.find((t) => t.id === id) ?? DEMO_TAGS[0];
-  const now = new Date();
-  const iso = (d: number) => new Date(now.getTime() + d * 86_400_000).toISOString();
 
-  const tasks: CriticalPathTaskInput[] = [
-    {
-      id: "t-2",
-      title: "راه‌اندازی سرور داوری DOMjudge و تست بار",
-      bitId: "c-bitchallenge",
-      bitName: "BitChallenge",
-      bitColor: "#254EDB",
-      status: "completed",
-      priority: "high",
-      assigneeName: "سارا محمدی",
-      deadline: iso(-2),
-      createdAt: iso(-10),
-      isOverdue: false,
-    },
-    {
-      id: "t-1",
-      title: "طراحی و بازبینی بانک سوالات سطح متوسط و سخت",
-      bitId: "c-bitchallenge",
-      bitName: "BitChallenge",
-      bitColor: "#254EDB",
-      status: "in_progress",
-      priority: "high",
-      assigneeName: "علی رضایی",
-      deadline: iso(1),
-      createdAt: iso(-8),
-      isOverdue: false,
-    },
-    {
-      id: "t-3",
-      title: "ترجمه و یکدست‌سازی صورت سوالات به فارسی",
-      bitId: "c-bitchallenge",
-      bitName: "BitChallenge",
-      bitColor: "#254EDB",
-      status: "pause_requested",
-      priority: "normal",
-      assigneeName: "نیلوفر راد",
-      deadline: iso(-1),
-      createdAt: iso(-6),
-      isOverdue: true,
-      pauseReason: "نیاز به بازبینی لاتک",
-    },
-    {
-      id: "t-7",
-      title: "طراحی پوستر اصلی و تیزر معرفی",
-      bitId: "c-bitmedia",
-      bitName: "BitMedia",
-      bitColor: "#EC4899",
-      status: "in_progress",
-      priority: "normal",
-      assigneeName: "امیرحسین مرادی",
-      deadline: iso(2),
-      createdAt: iso(-5),
-      isOverdue: false,
-    },
-  ];
+  try {
+    const { id } = await context.params;
+    const [perms, chain] = await Promise.all([
+      getCirclePermissions(user.id, id),
+      getCircleChain(id),
+    ]);
+    if (!chain || !perms) return jsonErr("رویداد یافت نشد.", 404);
+    if (!perms.canView) {
+      return jsonErr("مجوز مشاهده مسیر بحرانی این رویداد را ندارید.", 403);
+    }
 
-  const edges = [
-    { fromTaskId: "t-2", toTaskId: "t-1" },
-    { fromTaskId: "t-1", toTaskId: "t-3" },
-    { fromTaskId: "t-1", toTaskId: "t-7" },
-  ];
+    const parentBit = chain.ancestors.find((a) => a.kind === "bit");
+    const bitName = parentBit?.title ?? chain.circle.title;
+    const bitColor =
+      BIT_COLORS[(parentBit?.slug ?? "").toLowerCase()] ?? "#254EDB";
 
-  const analysis = computeEventCriticalPath({
-    event: {
-      id: tag.id,
-      name: tag.name,
-      color: tag.color,
-      description: tag.description,
-      targetDate: tag.targetDate ?? null,
-    },
-    tasks,
-    edges,
-    now,
-  });
+    const visibleTasks = (await listTasksForUser(user.id, { eventId: id })).filter(
+      (t) => t.status !== "cancelled"
+    );
+    const taskIdSet = new Set(visibleTasks.map((t) => t.id));
+    const taskIds = visibleTasks.map((t) => t.id);
 
-  return jsonOk({
-    analysis,
-    archifyWorkflow: buildArchifyWorkflowJson(analysis),
-    availableTasks: tasks.map((t) => ({
+    const rawEdges =
+      taskIds.length > 0
+        ? await systemDb
+            .select()
+            .from(prerequisites)
+            .where(inArray(prerequisites.taskId, taskIdSet.size ? taskIds : [""]))
+        : [];
+
+    const now = new Date();
+    const nowMs = now.getTime();
+    const cpTasks: CriticalPathTaskInput[] = visibleTasks.map((t) => ({
       id: t.id,
       title: t.title,
-      bitName: t.bitName,
-      status: t.status,
-    })),
-  });
+      bitId: parentBit?.id ?? chain.circle.id,
+      bitName,
+      bitColor,
+      status:
+        t.status === "paused"
+          ? "blocked"
+          : t.status === "unassigned"
+            ? "in_progress"
+            : t.status,
+      priority: "normal",
+      assigneeName: t.assigneeName,
+      deadline: t.dueAt,
+      createdAt: t.createdAt,
+      isOverdue: Boolean(
+        t.dueAt && t.status !== "completed" && new Date(t.dueAt).getTime() < nowMs
+      ),
+    }));
+
+    const edges = rawEdges
+      .filter((e) => taskIdSet.has(e.requiresId))
+      .map((e) => ({ fromTaskId: e.requiresId, toTaskId: e.taskId }));
+
+    const analysis = computeEventCriticalPath({
+      event: {
+        id: chain.circle.id,
+        name: chain.circle.title,
+        color: bitColor,
+        description: chain.circle.description,
+        targetDate: null,
+      },
+      tasks: cpTasks,
+      edges,
+      now,
+    });
+
+    return jsonOk({
+      analysis,
+      archifyWorkflow: buildArchifyWorkflowJson(analysis),
+      availableTasks: cpTasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        bitName: t.bitName,
+        status: t.status,
+      })),
+    });
+  } catch (err) {
+    return handleRouteError(err, "خطا در محاسبه مسیر بحرانی.");
+  }
 }

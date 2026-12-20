@@ -233,7 +233,7 @@ export async function buildDecomposeContextFromV2Db(opts: {
 }
 
 export async function buildV2CommandContext(actorId: string) {
-  const [allCircles, activeUsers, memberships, isSec] = await Promise.all([
+  const [allCircles, activeUsers, memberships, mentoredRoles, isSec] = await Promise.all([
     systemDb.select().from(circles),
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
@@ -243,6 +243,10 @@ export async function buildV2CommandContext(actorId: string) {
       .select({ circleId: circleMemberships.circleId, userId: circleMemberships.userId })
       .from(circleMemberships)
       .where(isNull(circleMemberships.leftAt)),
+    systemDb
+      .select({ circleId: circleRoles.circleId })
+      .from(circleRoles)
+      .where(eq(circleRoles.mentorId, actorId)),
     isSystemSecretary(actorId),
   ]);
 
@@ -258,11 +262,8 @@ export async function buildV2CommandContext(actorId: string) {
 
   const circleMap = new Map(allCircles.map((c) => [c.id, c]));
   const visibleCircleIds = new Set<string>();
+  let hasOwnedCircle = false;
   for (const c of allCircles) {
-    if (isSec || memberSet.has(c.id)) {
-      visibleCircleIds.add(c.id);
-      continue;
-    }
     const ancestors = [];
     let pid = c.parentId;
     while (pid) {
@@ -271,10 +272,13 @@ export async function buildV2CommandContext(actorId: string) {
       ancestors.push(p);
       pid = p.parentId;
     }
-    if (isAncestorOwner(actorId, c, ancestors)) {
+    const owned = isAncestorOwner(actorId, c, ancestors);
+    if (owned) hasOwnedCircle = true;
+    if (isSec || memberSet.has(c.id) || owned) {
       visibleCircleIds.add(c.id);
     }
   }
+  const hasMentoredRole = mentoredRoles.some((r) => memberSet.has(r.circleId));
 
   const events = allCircles
     .filter(
@@ -298,6 +302,7 @@ export async function buildV2CommandContext(actorId: string) {
   }
 
   return {
+    canUseAi: isSec || hasOwnedCircle || hasMentoredRole,
     bits,
     members: activeUsers.filter((u) => scopedUserIds.has(u.id)),
     tags: events,

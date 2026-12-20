@@ -32,6 +32,13 @@ export async function POST(req: Request) {
     getV2AiConfigOverride(),
   ]);
 
+  if ((cmdCtx as { canUseAi?: boolean }).canUseAi === false) {
+    return jsonErr(
+      "دستیار فرمان هوشمند فقط در محدوده مسئولیت دبیر، هد بیت، کوردینیتور و منتور فعال است.",
+      403
+    );
+  }
+
   const response = await routeAiCommand({
     query: parsed.data.query,
     bits: cmdCtx.bits,

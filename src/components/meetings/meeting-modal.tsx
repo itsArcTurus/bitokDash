@@ -11,12 +11,6 @@ import { toPersianDigits } from "@/lib/jalali";
 
 const DURATION_OPTIONS = [30, 45, 60, 90, 120] as const;
 
-interface TagOption {
-  id: string;
-  name: string;
-  color: string;
-}
-
 export function MeetingModal({
   open,
   onClose,
@@ -26,16 +20,21 @@ export function MeetingModal({
   onClose: () => void;
   onCreated?: () => void;
 }) {
-  const { me, selectedTermId } = useApp();
+  const { me } = useApp();
   const { showToast } = useToast();
 
   const isSecretary = Boolean(me?.permissions.isSecretary);
-  const managedBits = useMemo(() => {
+  const isBitHead = (me?.permissions.coordinatedBitIds.length ?? 0) > 0;
+
+  const manageableCircles = useMemo(() => {
     if (!me) return [];
-    if (isSecretary) return me.bits.filter((b) => !b.isArchived);
-    const coordSet = new Set(me.permissions.coordinatedBitIds);
-    return me.bits.filter((b) => !b.isArchived && coordSet.has(b.id));
-  }, [me, isSecretary]);
+    return (me.circles ?? []).filter(
+      (c) =>
+        c.status === "active" &&
+        c.permissions.canManageCircle &&
+        (c.kind === "bit" || c.kind === "event" || c.kind === "workgroup")
+    );
+  }, [me]);
 
   const [title, setTitle] = useState("");
   const [dateIso, setDateIso] = useState<string | null>(() =>
@@ -46,12 +45,10 @@ export function MeetingModal({
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
   const [audienceType, setAudienceType] = useState<
-    "association" | "core_circle" | "bit" | "custom"
-  >("core_circle");
-  const [bitId, setBitId] = useState<string>("");
+    "association" | "core_circle" | "circle" | "custom"
+  >("circle");
+  const [circleId, setCircleId] = useState<string>("");
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
-  const [tagId, setTagId] = useState<string>("");
-  const [tags, setTags] = useState<TagOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -62,37 +59,19 @@ export function MeetingModal({
     setDurationMinutes(60);
     setLocation("");
     setDescription("");
-    setTagId("");
     setSelectedMemberIds([]);
 
-    if (isSecretary) {
+    if (isSecretary || isBitHead) {
       setAudienceType("core_circle");
-      setBitId(managedBits[0]?.id ?? "");
-    } else if (managedBits.length > 0) {
-      setAudienceType("core_circle");
-      setBitId(managedBits[0].id);
+      setCircleId(manageableCircles[0]?.id ?? "");
+    } else if (manageableCircles.length > 0) {
+      setAudienceType("circle");
+      setCircleId(manageableCircles[0].id);
     } else {
       setAudienceType("custom");
-      setBitId("");
+      setCircleId("");
     }
-  }, [open, isSecretary, managedBits]);
-
-  useEffect(() => {
-    if (!open || !selectedTermId) return;
-    let active = true;
-    fetch(`/api/tags?termId=${encodeURIComponent(selectedTermId)}`, {
-      cache: "no-store",
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((d) => {
-        if (!active || !d) return;
-        setTags(d.tags ?? []);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [open, selectedTermId]);
+  }, [open, isSecretary, isBitHead, manageableCircles]);
 
   const toggleMember = (memberId: string) => {
     setSelectedMemberIds((prev) =>
@@ -113,8 +92,8 @@ export function MeetingModal({
       showToast("لطفاً تاریخ جلسه را انتخاب کنید.", "error");
       return;
     }
-    if (audienceType === "bit" && !bitId) {
-      showToast("لطفاً بیت مورد نظر را انتخاب کنید.", "error");
+    if (audienceType === "circle" && !circleId) {
+      showToast("لطفاً بیت یا رویداد مورد نظر را انتخاب کنید.", "error");
       return;
     }
     if (audienceType === "custom" && selectedMemberIds.length === 0) {
@@ -142,19 +121,24 @@ export function MeetingModal({
 
     setSubmitting(true);
     try {
+      const targetCircleId =
+        audienceType === "circle"
+          ? circleId
+          : !isSecretary && !isBitHead
+            ? manageableCircles[0]?.id ?? null
+            : null;
+
       const res = await fetch("/api/meetings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          termId: selectedTermId,
           title: cleanTitle,
           description: description.trim(),
           location: location.trim(),
           startsAt: combined.toISOString(),
           durationMinutes,
           audienceType,
-          bitId: audienceType === "bit" ? bitId : null,
-          tagId: tagId || null,
+          circleId: targetCircleId,
           attendeeIds:
             audienceType === "custom" ? selectedMemberIds : undefined,
         }),
@@ -285,7 +269,7 @@ export function MeetingModal({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {(isSecretary || managedBits.length > 0) && (
+            {(isSecretary || isBitHead) && (
               <button
                 type="button"
                 onClick={() => setAudienceType("core_circle")}
@@ -311,20 +295,22 @@ export function MeetingModal({
                 کل اعضای انجمن
               </button>
             )}
-            {managedBits.length > 0 && (
+            {manageableCircles.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
-                  setAudienceType("bit");
-                  if (!bitId && managedBits[0]) setBitId(managedBits[0].id);
+                  setAudienceType("circle");
+                  if (!circleId && manageableCircles[0]) {
+                    setCircleId(manageableCircles[0].id);
+                  }
                 }}
                 className={`h-8 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
-                  audienceType === "bit"
+                  audienceType === "circle"
                     ? "border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent)] font-semibold"
                     : "border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 }`}
               >
-                اعضای یک بیت
+                اعضای بیت / رویداد
               </button>
             )}
             <button
@@ -340,16 +326,16 @@ export function MeetingModal({
             </button>
           </div>
 
-          {audienceType === "bit" && (
+          {audienceType === "circle" && (
             <div>
               <select
-                value={bitId}
-                onChange={(e) => setBitId(e.target.value)}
+                value={circleId}
+                onChange={(e) => setCircleId(e.target.value)}
                 className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
               >
-                {managedBits.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
+                {manageableCircles.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.kind === "bit" ? `بیت: ${c.title}` : `رویداد: ${c.title}`}
                   </option>
                 ))}
               </select>
@@ -396,25 +382,6 @@ export function MeetingModal({
               })}
             </div>
           )}
-        </div>
-
-        {/* Related Event */}
-        <div>
-          <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-primary)]">
-            رویداد مرتبط (اختیاری)
-          </label>
-          <select
-            value={tagId}
-            onChange={(e) => setTagId(e.target.value)}
-            className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="">بدون رویداد خاص</option>
-            {tags.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
         </div>
 
         {/* Description / Agenda */}

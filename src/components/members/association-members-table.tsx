@@ -20,6 +20,12 @@ export interface AssociationMemberRow {
     bitColor: string;
     role: "coordinator" | "member" | "mentor";
   }>;
+  roleTags?: Array<{
+    id: string;
+    label: string;
+    kind: "secretary" | "head" | "coordinator" | "mentor" | "member" | "association";
+    color: string;
+  }>;
 }
 
 const BIT_ROLE_LABELS: Record<"coordinator" | "member" | "mentor", string> = {
@@ -72,7 +78,8 @@ export function AssociationMembersTable() {
       (m) =>
         m.fullName.toLowerCase().includes(q) ||
         m.username.toLowerCase().includes(q) ||
-        m.bitRoles.some((b) => b.bitName.toLowerCase().includes(q))
+        m.bitRoles.some((b) => b.bitName.toLowerCase().includes(q)) ||
+        (m.roleTags ?? []).some((t) => t.label.toLowerCase().includes(q))
     );
   }, [members, search]);
 
@@ -320,11 +327,27 @@ export function AssociationMembersTable() {
                         )}
                       </td>
 
-                      {/* Bits */}
+                      {/* Roles & Tags */}
                       <td className="py-3 px-4">
-                        {m.bitRoles.length === 0 ? (
+                        {m.roleTags && m.roleTags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {m.roleTags.map((tag) => (
+                              <span
+                                key={tag.id}
+                                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+                                style={{
+                                  borderColor: `${tag.color}44`,
+                                  backgroundColor: `${tag.color}16`,
+                                  color: "var(--ink-primary)",
+                                }}
+                              >
+                                {tag.label}
+                              </span>
+                            ))}
+                          </div>
+                        ) : m.bitRoles.length === 0 ? (
                           <span className="text-[11px] text-[var(--ink-subtle)]">
-                            بدون بیت
+                            عضو انجمن
                           </span>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">

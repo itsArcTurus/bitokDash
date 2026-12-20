@@ -47,6 +47,16 @@ export function AiDecomposeModal({
       me?.permissions.isSecretary ||
       me?.permissions.coordinatedBitIds.includes(b.id)
   );
+  const manageableEvents = (me?.circles ?? [])
+    .filter(
+      (c) =>
+        (c.kind === "event" || c.kind === "workgroup") &&
+        c.status === "active" &&
+        c.permissions.canManageCircle
+    )
+    .map((c) => ({ id: c.id, name: c.title, parentId: c.parentId }));
+  const canCreateNewEvent =
+    Boolean(me?.permissions.isSecretary) || manageableBits.length > 0;
 
   const [goal, setGoal] = useState("");
   const [bitId, setBitId] = useState("");
@@ -68,26 +78,23 @@ export function AiDecomposeModal({
     if (initialGoal) setGoal(initialGoal);
     setBitId((prev) => initialBitId || prev || firstBitId);
     if (v2Mode) {
-      const evs = (me?.circles ?? [])
-        .filter(
-          (c) =>
-            (c.kind === "event" || c.kind === "workgroup") &&
-            c.status === "active" &&
-            c.permissions.canManageCircle
-        )
-        .map((c) => ({ id: c.id, name: c.title }));
+      const evs = manageableEvents.map((c) => ({ id: c.id, name: c.name }));
       setTags(evs);
+      if (!canCreateNewEvent && evs.length > 0) {
+        setTagId((prev) => prev || evs[0].id);
+      }
       return;
     }
     fetch("/api/tags", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { tags: [] }))
       .then((d) => setTags(d.tags ?? []))
       .catch(() => {});
-  }, [open, firstBitId, initialGoal, initialBitId, v2Mode, me?.circles]);
+  }, [open, firstBitId, initialGoal, initialBitId, v2Mode, manageableEvents, canCreateNewEvent]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!goal.trim() || !bitId) return;
+    const targetCircleId = v2Mode ? tagId || bitId : bitId;
+    if (!goal.trim() || !targetCircleId) return;
     setGenerating(true);
     try {
       const res = await fetch("/api/ai/decompose", {
@@ -95,8 +102,7 @@ export function AiDecomposeModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           goal: goal.trim(),
-          bitId,
-          ...(v2Mode ? { eventId: tagId || null } : { tagId: tagId || null }),
+          ...(v2Mode ? { circleId: targetCircleId } : { bitId, tagId: tagId || null }),
           targetDeadline,
         }),
       });
@@ -282,22 +288,24 @@ export function AiDecomposeModal({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
-                بیت اصلی
-              </label>
-              <select
-                value={bitId}
-                onChange={(e) => setBitId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
-              >
-                {manageableBits.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(!v2Mode || canCreateNewEvent) && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
+                  بیت اصلی
+                </label>
+                <select
+                  value={bitId}
+                  onChange={(e) => setBitId(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs"
+                >
+                  {manageableBits.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs font-medium text-[var(--ink-primary)] mb-1">
                 رویداد / پروژه
@@ -308,14 +316,16 @@ export function AiDecomposeModal({
                   onChange={(e) => setTagId(e.target.value)}
                   className="h-9 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs"
                 >
-                  <option value="">ساخت پروژه جدید</option>
+                  {(!v2Mode || canCreateNewEvent) && (
+                    <option value="">ساخت پروژه جدید</option>
+                  )}
                   {tags.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name}
                     </option>
                   ))}
                 </select>
-                {!tagId && (
+                {!tagId && (!v2Mode || canCreateNewEvent) && (
                   <input
                     value={newProjectName}
                     onChange={(e) => setNewProjectName(e.target.value)}

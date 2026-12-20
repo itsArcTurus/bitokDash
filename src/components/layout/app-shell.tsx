@@ -34,10 +34,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] flex flex-col">
       <TopPill
-        onOpenAskAi={() => {
-          setAskAiInitialMsg("");
-          setAskAiOpen(true);
-        }}
+        onOpenAskAi={
+          me?.permissions.canUseAi
+            ? () => {
+                setAskAiInitialMsg("");
+                setAskAiOpen(true);
+              }
+            : undefined
+        }
       />
       <main className="flex-1 px-4 pt-6 pb-24 lg:px-8 max-w-[1380px] w-full mx-auto">
         {loading || !me ? <DashboardSkeleton /> : children}
@@ -66,6 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
       <AiDecomposeModal
         open={aiOpen}
+        v2Mode
         initialGoal={aiPrefillGoal}
         initialBitId={aiPrefillBitId}
         onClose={() => {
@@ -73,9 +78,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           setAiPrefillGoal("");
           setAiPrefillBitId(null);
         }}
-        onCreated={(createdTagId) => {
+        onCreated={(createdEventId) => {
           window.dispatchEvent(new Event("bitok:data-changed"));
-          router.push(createdTagId ? `/tasks?tagId=${encodeURIComponent(createdTagId)}` : "/tasks");
+          router.push(createdEventId ? `/events/${encodeURIComponent(createdEventId)}` : "/events");
         }}
       />
     </div>

@@ -12,7 +12,7 @@ import {
 
 const PatchStandaloneSchema = z.object({
   action: z
-    .enum(["complete", "pause", "resume", "cancel", "assign", "edit"])
+    .enum(["complete", "pause", "resume", "cancel", "assign", "edit", "restore"])
     .optional(),
   title: z.string().trim().min(1).max(160).optional(),
   description: z.string().trim().max(2000).optional(),
