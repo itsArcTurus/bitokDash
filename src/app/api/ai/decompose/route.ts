@@ -70,6 +70,7 @@ export async function POST(req: Request) {
         buildDecomposeContextFromV2Db({
           actorId: user.id,
           circleId: targetCircleId,
+          goal: effectiveGoal,
           targetDueAt: parsed.data.targetDeadline ?? null,
         }),
         getV2AiConfigOverride(),

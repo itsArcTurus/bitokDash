@@ -393,6 +393,7 @@ ${circlesText}
 تسک‌های رویدادی:
 ${tasksText}
 ${standaloneText ? `\nتسک‌های تکی (/tasks):\n${standaloneText}\n` : ""}${rolesText ? `\nنقش‌های کاری:\n${rolesText}\n` : ""}${collabText ? `\nهمکاری بین بیت‌ها:\n${collabText}\n` : ""}${membersText ? `\nاعضای مجاز برای واگذاری:\n${membersText}\n` : ""}${requestsText ? `\nدرخواست‌های باز:\n${requestsText}\n` : ""}${meetingsText ? `\nجلسات پیش‌رو:\n${meetingsText}\n` : ""}${historyText}
+${ctx.historicalExamples ?? ""}
 پیام کاربر:
 ${message.trim()}`;
 }

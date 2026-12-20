@@ -140,6 +140,42 @@ describe("Dashboard analytics 6-role classification & links", () => {
     await tasksLib.completeEventTask({ actorId: "d-member", taskId: tMember });
   });
 
+  it("scopes historical examples in both AI prompts for six roles and revokes access on exit", async () => {
+    const { buildV2AssistantContext, buildDecomposeContextFromV2Db } = await import("../src/lib/ai/v2-context");
+    const { formatAssistantPrompt } = await import("../src/lib/ai/assistant");
+    const { buildDecomposePrompts } = await import("../src/lib/ai/prompts");
+    const goal = "برای معارفه و HWC تسک پیشنهاد بده";
+    const zero = (await structure.getCircleTreeForUser("d-sec")).find(c => c.slug === "zerobit")!.id;
+    const membership = { actorId: "d-sec", circleId: zero, userId: "d-member" };
+    await structure.addCircleMember(membership);
+    async function promptFor(actorId: string) {
+      const ctx = await buildV2AssistantContext({ actorId, actorFullName: actorId, messageHint: goal });
+      return formatAssistantPrompt(ctx, goal);
+    }
+    try {
+      const cases = [
+        ["d-sec", true, true], ["d-head", false, true], ["d-coord-a", false, false],
+        ["d-mentor", false, false], ["d-member", true, false], ["d-plain", false, false],
+      ] as const;
+      for (const [actorId, welcome, hwc] of cases) {
+        const prompt = await promptFor(actorId);
+        expect(prompt.includes("تیم مخصوص بازی‌ها"), actorId).toBe(welcome);
+        expect(prompt.includes("توسعهٔ منطق جاج"), actorId).toBe(hwc);
+        for (const [circleId, marker, allowed] of [
+          [zero, "تیم مخصوص بازی‌ها", welcome], [evAlgoAId, "توسعهٔ منطق جاج", hwc],
+        ] as const) {
+          const { context } = await buildDecomposeContextFromV2Db({ actorId, circleId, goal });
+          const draft = buildDecomposePrompts(context, goal).prompt;
+          expect(draft.includes(marker), actorId).toBe(allowed);
+          expect(draft.includes(circleId === zero ? "توسعهٔ منطق جاج" : "تیم مخصوص بازی‌ها")).toBe(false);
+        }
+      }
+    } finally {
+      await structure.removeCircleMember(membership);
+    }
+    expect(await promptFor("d-member")).not.toContain("تیم مخصوص بازی‌ها");
+  });
+
   afterAll(async () => {
     client.close();
   });

@@ -144,6 +144,7 @@ ${formatBitsList(ctx.allBits)}
 اعضای مجاز و بار کاری آن‌ها:
 ${formatMembersList(ctx)}${existingSection}
 
+${ctx.historicalExamples ?? ""}
 هدف کاربر:
 ${goal.trim()}`;
 

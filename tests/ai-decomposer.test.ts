@@ -828,6 +828,7 @@ describe("AI Goal-to-Tasks Decomposer", () => {
     const res = await POST(req);
     expect(res.status).toBe(200);
     expect(buildDecomposeContextFromV2DbMock).toHaveBeenCalledWith({
+      goal: "برگزاری کارگاه تست و مستندسازی",
       actorId: "user-1",
       circleId: "bit-1",
       targetDueAt: null,

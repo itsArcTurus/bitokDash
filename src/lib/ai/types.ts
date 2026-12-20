@@ -69,6 +69,7 @@ export interface GroundedMember {
 }
 
 export interface GroundedContext {
+  historicalExamples?: string;
   associationName: string;
   associationDescription: string;
   primaryBit: GroundedBit;
@@ -286,6 +287,7 @@ export interface AskAiSummaryCounts {
 }
 
 export interface AskAiContext {
+  historicalExamples?: string;
   userId: string;
   userFullName: string;
   isSecretary: boolean;

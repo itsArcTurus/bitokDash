@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import { compactContextData, computeLoadLevel } from "./context-builder";
 import { normalizePersianText } from "./validator";
+import { historicalExamplesFor } from "./historical-examples";
 import { formatJalali } from "../jalali";
 import { listCollaborationsForUser } from "../system-collaborations";
 import { listMeetingsForUser } from "../system-meetings";
@@ -24,6 +25,7 @@ import { listStandaloneTasksForUser } from "../standalone-tasks";
 import {
   getAssociationRoot,
   getCircleChain,
+  getCirclePermissions,
   getVisibleCirclesForUser,
   isSystemSecretary,
 } from "../system-permissions";
@@ -48,6 +50,7 @@ export async function getV2AiConfigOverride(): Promise<AiConfigOverride | undefi
 export async function buildDecomposeContextFromV2Db(opts: {
   actorId: string;
   circleId: string;
+  goal?: string;
   targetDueAt?: string | null;
 }): Promise<{
   context: GroundedContext;
@@ -230,6 +233,11 @@ export async function buildDecomposeContextFromV2Db(opts: {
     targetDeadline: opts.targetDueAt ?? null,
   });
 
+  if (ancestorBit?.status === "active" && (await getCirclePermissions(opts.actorId, ancestorBit.id))?.canView) {
+    context.historicalExamples = historicalExamplesFor(
+      [ancestorBit.slug], [opts.goal, isEventCircle ? targetCircle.title : ""].join(" ")
+    );
+  }
   return {
     context,
     isSecretary: isSec,
@@ -641,6 +649,10 @@ export async function buildV2AssistantContext(opts: {
 
   return {
     userId: opts.actorId,
+    historicalExamples: historicalExamplesFor(
+      viewableEntries.filter(v => v.circle.kind === "bit" && v.circle.status === "active").map(v => v.circle.slug),
+      [opts.messageHint, viewableEntries.find(v => v.circle.id === resolvedFocusedCircleId)?.circle.title].join(" ")
+    ),
     userFullName: opts.actorFullName,
     isSecretary: isSec,
     userRoleSummary,
