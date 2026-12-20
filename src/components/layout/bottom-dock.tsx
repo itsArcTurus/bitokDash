@@ -10,6 +10,7 @@ import {
   CalendarClock,
   CheckSquare,
   FileBarChart2,
+  FolderKanban,
   Home,
   Layers,
   LayoutDashboard,
@@ -86,6 +87,7 @@ export function BottomDock({
         ]
       : []),
     { href: "/tasks", label: "رویدادها و تسک‌ها", icon: CheckSquare },
+    { href: "/events", label: "فهرست رویدادها", icon: FolderKanban },
     { href: "/tasks?mine=true", label: "تسک‌های من", icon: UserCheck },
     { href: "/tags", label: "زیربخش‌ها و منتورها", icon: Tag },
     { href: "/bits", label: "بیت‌ها و تیم‌ها", icon: Layers },

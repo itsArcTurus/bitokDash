@@ -14,11 +14,13 @@ import {
   Handshake,
   ListChecks,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
 import { CriticalPathGraph } from "@/components/events/critical-path-graph";
@@ -88,6 +90,7 @@ interface CircleRoleRow {
   description: string;
   mentorId: string | null;
   mentorName?: string | null;
+  members?: Array<{ userId: string; fullName: string }>;
 }
 
 interface CollaborationRow {
@@ -186,10 +189,15 @@ export default function EventDetailPage() {
   const [collabRepId, setCollabRepId] = useState("");
   const [collabDesc, setCollabDesc] = useState("");
 
-  // Add Member & Role Forms
+  // Add Member & Role Forms + Event Edit Form
   const [newMemberId, setNewMemberId] = useState("");
   const [newRoleTitle, setNewRoleTitle] = useState("");
   const [newRoleMentorId, setNewRoleMentorId] = useState("");
+  const [roleMemberSelect, setRoleMemberSelect] = useState<Record<string, string>>({});
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+  const [editOwnerId, setEditOwnerId] = useState("");
 
   const loadData = useCallback(async () => {
     if (!eventId) return;
@@ -229,6 +237,9 @@ export default function EventDetailPage() {
         },
       };
       setEventCircle(circleObj);
+      setEditTitle(circleObj.title);
+      setEditDesc(circleObj.description);
+      setEditOwnerId(circleObj.ownerId);
       setNotFoundError(null);
 
       const activeMembers: CircleMemberRow[] = (detail.members ?? []).filter(
@@ -651,6 +662,106 @@ export default function EventDetailPage() {
     }
   };
 
+  const handleSaveEventMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!eventCircle || !editTitle.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          description: editDesc.trim(),
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "ویرایش مشخصات رویداد ناموفق بود.", "error");
+        return;
+      }
+      if (editOwnerId && editOwnerId !== eventCircle.ownerId) {
+        const ownerRes = await fetch(`/api/circles/${encodeURIComponent(eventId)}/owner`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ownerId: editOwnerId }),
+        });
+        const od = await ownerRes.json().catch(() => ({}));
+        if (!ownerRes.ok) {
+          showToast(od.error || "تغییر کوردینیتور ناموفق بود.", "error");
+          await loadData();
+          return;
+        }
+      }
+      showToast("مشخصات رویداد به‌روزرسانی شد.", "success");
+      setEditOpen(false);
+      await loadData();
+      await refreshMe();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async (userId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `/api/circles/${encodeURIComponent(eventId)}/members/${encodeURIComponent(userId)}`,
+        { method: "DELETE" }
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "حذف عضو ممکن نشد.", "error");
+        return;
+      }
+      showToast("عضو از رویداد خارج شد.", "info");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddRoleMember = async (roleId: string, userId: string) => {
+    if (!userId) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/roles/${encodeURIComponent(roleId)}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "افزودن عضو به نقش ناموفق بود.", "error");
+        return;
+      }
+      setRoleMemberSelect((prev) => ({ ...prev, [roleId]: "" }));
+      showToast("عضو به نقش اضافه شد.", "success");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveRoleMember = async (roleId: string, userId: string) => {
+    setBusy(true);
+    try {
+      const res = await fetch(
+        `/api/roles/${encodeURIComponent(roleId)}/members/${encodeURIComponent(userId)}`,
+        { method: "DELETE" }
+      );
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(d.error || "حذف عضو از نقش ناموفق بود.", "error");
+        return;
+      }
+      showToast("عضو از نقش حذف شد.", "info");
+      await loadData();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLifecycle = async (action: "complete" | "archive") => {
     setBusy(true);
     try {
@@ -735,6 +846,15 @@ export default function EventDetailPage() {
             <>
               <Button
                 size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setEditOpen((v) => !v)}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>ویرایش رویداد</span>
+              </Button>
+              <Button
+                size="sm"
                 variant="outline"
                 disabled={busy}
                 onClick={() => void handleLifecycle("complete")}
@@ -763,6 +883,63 @@ export default function EventDetailPage() {
       </nav>
 
       {/* Hero Health Card */}
+      {editOpen && canManageCircle && isEventActive && (
+        <form
+          onSubmit={handleSaveEventMeta}
+          className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-4 space-y-3"
+        >
+          <div className="text-xs font-bold text-[var(--ink-primary)]">
+            ویرایش مشخصات و کوردینیتور رویداد
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                عنوان رویداد
+              </label>
+              <input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                مسئول رویداد (Coordinator)
+              </label>
+              <select
+                value={editOwnerId}
+                onChange={(e) => setEditOwnerId(e.target.value)}
+                className="h-8 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+              >
+                {(me?.members ?? []).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] text-[var(--ink-muted)] mb-1">توضیح</label>
+            <textarea
+              rows={2}
+              value={editDesc}
+              onChange={(e) => setEditDesc(e.target.value)}
+              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2 text-xs outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setEditOpen(false)}>
+              انصراف
+            </Button>
+            <Button type="submit" size="sm" disabled={busy || !editTitle.trim()}>
+              ذخیره تغییرات
+            </Button>
+          </div>
+        </form>
+      )}
+
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 min-w-0 flex-1">
@@ -1092,9 +1269,25 @@ export default function EventDetailPage() {
               {members.map((m) => (
                 <span
                   key={m.userId}
-                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
                 >
-                  {m.fullName}
+                  <span>{m.fullName}</span>
+                  {m.userId === eventCircle.ownerId && (
+                    <span className="text-[10px] text-[var(--accent)] font-semibold">
+                      (کوردینیتور)
+                    </span>
+                  )}
+                  {canManageCircle && isEventActive && m.userId !== eventCircle.ownerId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRemoveMember(m.userId)}
+                      title="حذف عضو از رویداد"
+                      className="text-[var(--ink-subtle)] hover:text-rose-600 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </span>
               ))}
             </div>
@@ -1122,19 +1315,77 @@ export default function EventDetailPage() {
 
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
             <h2 className="text-sm font-bold">نقش‌های کاری و منتورها ({toPersianDigits(roles.length)})</h2>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {roles.map((r) => {
                 const mentorName =
                   r.mentorName ??
                   me?.members.find((u) => u.id === r.mentorId)?.fullName ??
                   "بدون منتور";
+                const roleMem = r.members ?? [];
+                const canEditThisRole =
+                  isEventActive && (canManageCircle || mentoredRoleIds.includes(r.id));
+                const availableForRole = members.filter(
+                  (m) => !roleMem.some((rm) => rm.userId === m.userId)
+                );
                 return (
                   <div
                     key={r.id}
-                    className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs space-y-1.5"
                   >
-                    <span className="font-semibold">{r.title}</span>
-                    <span className="text-[var(--ink-muted)]">منتور: {mentorName}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">{r.title}</span>
+                      <span className="text-[var(--ink-muted)]">منتور: {mentorName}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {roleMem.map((rm) => (
+                        <span
+                          key={rm.userId}
+                          className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2 py-0.5 text-[11px]"
+                        >
+                          <span>{rm.fullName}</span>
+                          {canEditThisRole && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRemoveRoleMember(r.id, rm.userId)}
+                              className="text-[var(--ink-subtle)] hover:text-rose-600 cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                      {canEditThisRole && availableForRole.length > 0 && (
+                        <div className="inline-flex items-center gap-1">
+                          <select
+                            value={roleMemberSelect[r.id] ?? ""}
+                            onChange={(e) =>
+                              setRoleMemberSelect((prev) => ({ ...prev, [r.id]: e.target.value }))
+                            }
+                            className="h-6 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 text-[11px] outline-none"
+                          >
+                            <option value="">+ عضو نقش...</option>
+                            {availableForRole.map((m) => (
+                              <option key={m.userId} value={m.userId}>
+                                {m.fullName}
+                              </option>
+                            ))}
+                          </select>
+                          {roleMemberSelect[r.id] && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleAddRoleMember(r.id, roleMemberSelect[r.id])
+                              }
+                              className="rounded bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
+                            >
+                              افزودن
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
