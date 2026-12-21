@@ -73,6 +73,8 @@ export function KanbanBoard({
   canDragTaskOverride,
   onDropV2Status,
   reorder,
+  taskExtras,
+  taskAction,
 }: {
   tasks: HydratedTask[];
   onSelectTask: (id: string) => void;
@@ -80,6 +82,8 @@ export function KanbanBoard({
   onQuickComplete: (task: HydratedTask) => void;
   v2Columns?: Array<{ id: string; title: string; dotColor: string; items: HydratedTask[] }>;
   canDragTaskOverride?: (task: HydratedTask) => boolean;
+  taskExtras?: (taskId: string) => React.ReactNode;
+  taskAction?: (taskId: string) => React.ReactNode;
   reorder?: { start: (id: string) => void; end: () => void; drop: (id: string) => void };
   onDropV2Status?: (task: HydratedTask, targetStatus: string) => void;
 }) {
@@ -179,12 +183,14 @@ export function KanbanBoard({
                     aria-label="کشیدن برای تغییر ترتیب یا تیم" className="cursor-grab px-2 text-xs text-[var(--ink-muted)]"
                     onDragStart={event => { event.dataTransfer.setData("text/plain", t.id); reorder.start(t.id); }}
                     onDragEnd={reorder.end}>⠿</button>}
+                {taskAction && <div className="float-left">{taskAction(t.id)}</div>}
                 <KanbanCard
                   task={t}
                   canDrag={groupBy === "status" && canDragTask(t)}
                   onSelect={onSelectTask}
                   onQuickComplete={onQuickComplete}
                 />
+                {taskExtras?.(t.id)}
                 </div>
               ))}
             </KanbanColumn>

@@ -400,7 +400,7 @@ export async function getDashboardDataForUser(
       hasPendingRequest: false,
       pendingRequestKind: null,
       pendingRequestReason: null,
-      href: `/tasks?focus=${encodeURIComponent(t.id)}`,
+      href: t.steps ? `/bit-work#work-${encodeURIComponent(t.id)}` : `/tasks?focus=${encodeURIComponent(t.id)}`,
     };
   });
 

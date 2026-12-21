@@ -86,8 +86,8 @@ const schema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("plan"),
     id: z.string(),
-    durationDays: z.coerce.number().int().min(1).max(3650),
-    dueAt: z.string().datetime(),
+    durationDays: z.coerce.number().int().min(1).max(3650).nullable().optional(),
+    dueAt: z.string().datetime().nullable().optional(),
     requires: z.array(z.string()).max(500),
   }),
   z.object({ action: z.literal("remove"), id: z.string() }),

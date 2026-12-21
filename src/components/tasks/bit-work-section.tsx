@@ -1,15 +1,19 @@
 "use client";
 import {useEffect,useState} from "react";
 import {useToast} from "@/components/ui/toast";
-type Step={id:string;title:string;assigneeId:string;completed:boolean};
+type Step={id:string;title:string;assigneeId:string;completed:boolean;requiresId?:string|null};
 type Work={id:string;title:string;assigneeName?:string;bitId:string;bitTitle:string;status:string;steps:Step[];stepNames:Record<string,string>;canManage:boolean;canChangeStatus:boolean};
-export function BitWorkSection({bits,termId,canCreate,onSelect}:{bits:Array<{id:string;name:string}>;termId?:string|null;canCreate:boolean;onSelect:(id:string)=>void}){
+export function BitWorkSection({bits,termId,canCreate}:{bits:Array<{id:string;name:string}>;termId?:string|null;canCreate:boolean}){
  const {showToast}=useToast();
  const [work,setWork]=useState<Work[]>([]);
  const [bit,setBit]=useState("");
  const [members,setMembers]=useState<Array<{userId:string;fullName:string;leftAt?:string}>>([]);
  const [count,setCount]=useState(0);
  const [busy,setBusy]=useState(false);
+ useEffect(()=>{
+   const id = window.location.hash.slice(1);
+   if (id.startsWith("work-")) document.getElementById(id)?.scrollIntoView({block:"center"});
+ },[work]);
  const [revision,setRevision]=useState(0);
  useEffect(()=>{
    const refresh=()=>setRevision(value=>value+1);
@@ -39,7 +43,7 @@ export function BitWorkSection({bits,termId,canCreate,onSelect}:{bits:Array<{id:
    if(busy)return false;
    setBusy(true);
    try {
-     const response=await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+     const response=await fetch(method==="DELETE" ? url+"/"+encodeURIComponent(String((body as {taskId:string}).taskId)) : url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
      if(!response.ok)throw Error((await response.json()).error);
      const updated=await fetch(url+"?termId="+encodeURIComponent(termId??""),{cache:"no-store"});
      if(!updated.ok)throw Error("بارگیری دوبارهٔ کارها انجام نشد.");
@@ -77,7 +81,7 @@ export function BitWorkSection({bits,termId,canCreate,onSelect}:{bits:Array<{id:
    {!work.length&&<p className="text-sm text-[var(--ink-muted)]">کاری برای نمایش وجود ندارد.</p>}
    {work.map(item=>{
      const current=item.steps.find(step=>!step.completed);
-     return <article key={item.id}
+     return <article key={item.id} id={"work-"+item.id}
        onDragOver={e=>{if(item.canManage&&e.dataTransfer.types.includes("application/bit-work"))e.preventDefault();}}
        onDrop={e=>{
          const taskId=e.dataTransfer.getData("application/bit-work");
@@ -88,10 +92,16 @@ export function BitWorkSection({bits,termId,canCreate,onSelect}:{bits:Array<{id:
        className="space-y-2 rounded-xl border border-[var(--border-hairline)] p-3">
        {item.canManage&&<button type="button" draggable className="cursor-grab text-xs" aria-label="کشیدن برای مرتب‌سازی کار"
          onDragStart={e=>e.dataTransfer.setData("application/bit-work",item.id)}>⠿</button>}
-       <h3 className="font-semibold">{item.steps.length ? item.title : <button type="button" className="hover:underline" onClick={()=>onSelect(item.id)}>{item.title}</button>} · {item.bitTitle}</h3>
+       <h3 className="font-semibold">{item.title} · {item.bitTitle}</h3>
        <p className="text-sm">{current?"مسئول فعلی: "+item.stepNames[current.assigneeId]:item.status==="completed"?"تکمیل شد":item.assigneeName??"بدون مسئول"}</p>
+       {item.canManage && <div className="flex gap-3 text-xs">
+         {!item.steps.length && item.status !== "completed" && <button disabled={busy} onClick={()=>void save("PATCH",{taskId:item.id,action:{complete:""}})}>تکمیل کار</button>}
+         <button disabled={busy} className="text-rose-600" onClick={()=>{if(window.confirm("کار به سطل زباله منتقل شود؟"))void save("DELETE",{taskId:item.id});}}>حذف کار</button>
+       </div>}
+       {item.steps.length > 0 && <details className="space-y-2" open>
+       <summary className="cursor-pointer text-sm text-[var(--accent)]">گام‌ها و پیش‌نیازها</summary>
        <ol className="space-y-1">
-         {item.steps.map(step=><li key={step.id} draggable={item.canManage&&!step.completed&&!busy&&item.status==="in_progress"}
+         {item.steps.map((step,index)=><li key={step.id} draggable={item.canManage&&!step.completed&&!busy&&item.status==="in_progress"}
            onDragStart={e=>e.dataTransfer.setData("application/bit-step",JSON.stringify([item.id,step.id]))}
            onDragOver={e=>{if(item.canManage&&!step.completed&&e.dataTransfer.types.includes("application/bit-step"))e.preventDefault();}}
            onDrop={e=>{
@@ -109,9 +119,20 @@ export function BitWorkSection({bits,termId,canCreate,onSelect}:{bits:Array<{id:
            }}
            className="flex flex-wrap justify-between gap-2 rounded bg-[var(--bg-recessed)] p-2 text-sm">
            <span>{step.completed?"✓ ":step.id===current?.id?"در حال انجام · ":"منتظر · "}{step.title} · {item.stepNames[step.assigneeId]}</span>
+           {item.canManage && !step.completed && item.status==="in_progress" && <div className="flex items-center gap-2">
+             <select disabled={busy} aria-label={"پیش‌نیاز "+step.title} value={step.requiresId??""}
+               onChange={e=>void save("PATCH",{taskId:item.id,action:{stepId:step.id,requiresId:e.target.value||null}})}
+               className="rounded border bg-[var(--bg-canvas)] px-2 py-1 text-xs">
+               <option value="">پیش‌نیاز طبق ترتیب</option>
+               {item.steps.slice(0,index).map(candidate=><option key={candidate.id} value={candidate.id}>{candidate.title}</option>)}
+             </select>
+             <button disabled={busy} className="text-rose-600" aria-label={"حذف "+step.title}
+               onClick={()=>void save("PATCH",{taskId:item.id,action:{remove:step.id}})}>حذف</button>
+           </div>}
            {step.id===current?.id&&item.canChangeStatus&&item.status==="in_progress"&&<button className="text-[var(--accent)]" disabled={busy} onClick={()=>void save("PATCH",{taskId:item.id,action:{complete:step.id}})}>تکمیل گام</button>}
          </li>)}
        </ol>
+       </details>}
      </article>;
    })}
  </section>;

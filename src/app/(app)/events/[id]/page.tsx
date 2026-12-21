@@ -19,7 +19,6 @@ import {
   RotateCcw,
   Trash2,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import { useApp } from "@/components/providers/app-context";
@@ -467,6 +466,8 @@ export default function EventDetailPage() {
   const teamGroups = useMemo(() => {
     const groups = new Map<string | null, HydratedTask[]>();
     for (const task of hydratedTasks) {
+      const parentId = rawById.get(task.id)?.parentTaskId;
+      if (parentId && rawById.has(parentId)) continue;
       const key = rawById.get(task.id)?.roleId ?? null;
       const group = groups.get(key);
       if (group) group.push(task);
@@ -497,16 +498,10 @@ export default function EventDetailPage() {
     [isEventActive, rawById, canManageTask, me?.user.id]
   );
 
-  const updateDependencies = async (taskId: string, nextRequires: string[], days?: number, deadline?: string) => {
+  const updateDependencies = async (taskId: string, nextRequires: string[], days?: number | null) => {
     const rt = rawById.get(taskId);
     if (!rt) return;
-    const due = deadline || rt.dueAt;
-    const durationDays = days ?? rt.durationDays;
-    if (!durationDays || !due || !Number.isFinite(Date.parse(due))) {
-      showToast("ابتدا مدت و موعد تسک را ثبت کنید.", "error");
-      return;
-    }
-    const dueIso = new Date(due).toISOString();
+    const durationDays = days;
     const res = await fetch("/api/planning", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -514,7 +509,6 @@ export default function EventDetailPage() {
         action: "plan",
         id: taskId,
         durationDays,
-        dueAt: dueIso,
         requires: nextRequires,
       }),
     });
@@ -768,24 +762,6 @@ export default function EventDetailPage() {
     }
   };
 
-  const handleRemoveMember = async (userId: string) => {
-    setBusy(true);
-    try {
-      const res = await fetch(
-        `/api/circles/${encodeURIComponent(eventId)}/members/${encodeURIComponent(userId)}`,
-        { method: "DELETE" }
-      );
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showToast(d.error || "حذف عضو ممکن نشد.", "error");
-        return;
-      }
-      showToast("عضو از رویداد خارج شد.", "info");
-      await loadData();
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleAddRoleMember = async (roleId: string, userId: string) => {
     if (!userId) return;
@@ -879,6 +855,69 @@ export default function EventDetailPage() {
       showToast("تسک‌ها به تیم منتقل شدند.", "success");
     } finally { setBusy(false); }
   };
+
+  const deleteAction = (id: string) => {
+    const task = rawById.get(id);
+    if (!isEventActive || !task || (!canManageCircle && (!task.roleId || !mentoredRoleIds.includes(task.roleId)))) return null;
+    return <button type="button" disabled={busy} className="rounded p-1.5 text-rose-600 hover:bg-rose-500/10"
+      aria-label={"حذف " + task.title} onClick={() => void handleSoftDeleteTask(id)}><Trash2 className="h-4 w-4" /></button>;
+  };
+
+  const taskExtras = (id: string): React.ReactNode => {
+    const children = rawTasks.filter(task => task.parentTaskId === id);
+    if (!children.length) return null;
+    return (
+      <details className="mt-2 rounded-lg border border-[var(--border-hairline)] px-2 py-1 text-xs">
+        <summary className="cursor-pointer font-semibold text-[var(--accent)]">{toPersianDigits(children.length)} زیرتسک</summary>
+        <ul className="mt-1 divide-y divide-[var(--border-hairline)]">
+          {children.map(child => (
+            <li key={child.id} className="flex items-center justify-between gap-2 py-1"
+              draggable={canManageCircle && isEventActive}
+              onDragStart={event => { event.stopPropagation(); event.dataTransfer.setData("text/plain", child.id); setDraggedTask(child.id); }}
+              onDragEnd={() => setDraggedTask(null)}
+              onDragOver={event => { if (draggedTask && rawById.get(draggedTask)?.parentTaskId === id) event.preventDefault(); }}
+              onDrop={event => {
+                if (!draggedTask || rawById.get(draggedTask)?.parentTaskId !== id) return;
+                event.preventDefault(); event.stopPropagation(); void moveTask(child.roleId, child.id);
+              }}>
+              <button type="button" className="text-right hover:underline" onClick={() => setFocusedTaskId(child.id)}>{child.title}</button>
+              <span className="ms-auto text-[var(--ink-muted)]">{V2_STATUS_META[child.status].label}</span>
+              {deleteAction(child.id)}
+              <div className="basis-full empty:hidden">{taskExtras(child.id)}</div>
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
+  };
+
+  const plannedTask = focusedTaskId ? rawById.get(focusedTaskId) : undefined;
+  const planning = canManageCircle && isEventActive && plannedTask && plannedTask.status !== "cancelled" && (
+    <form key={plannedTask.id + plannedTask.updatedAt} className="space-y-2 rounded-xl border border-[var(--border-hairline)] p-3"
+      onSubmit={event => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const days = fields.get("days");
+        void updateDependencies(plannedTask.id, fields.getAll("requires").map(String), days ? Number(days) : null);
+      }}>
+      <h3 className="font-semibold">زمان‌بندی و پیش‌نیازها</h3>
+      <label className="flex items-center gap-2">مدت تخمینی (روز)
+        <input name="days" min={1} max={3650} type="number" defaultValue={plannedTask.durationDays ?? ""}
+          className="w-24 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2" />
+      </label>
+      <details>
+        <summary className="cursor-pointer text-[var(--accent)]">انتخاب پیش‌نیازها</summary>
+        {rawTasks.filter(task => task.id !== plannedTask.id && task.status !== "cancelled").map(task => (
+          <label key={task.id} className="flex items-center gap-2 py-1">
+            <input type="checkbox" name="requires" value={task.id}
+              defaultChecked={edges.some(edge => edge.taskId === plannedTask.id && edge.requiresId === task.id)} />
+            {task.title}
+          </label>
+        ))}
+      </details>
+      <Button size="sm" type="submit">ذخیرهٔ زمان‌بندی</Button>
+    </form>
+  );
 
   if (loading) {
     return (
@@ -1049,7 +1088,7 @@ export default function EventDetailPage() {
         </form>
       )}
 
-      {!isMentorView && <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -1072,6 +1111,45 @@ export default function EventDetailPage() {
                 </Badge>
               )}
             </div>
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {members.map((m) => (
+                <span
+                  key={m.userId}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
+                >
+                  <span>{m.fullName}</span>
+                  {m.userId === eventCircle.ownerId && (
+                    <span className="text-[10px] text-[var(--accent)] font-semibold">
+                      (کوردینیتور)
+                    </span>
+                  )}
+
+                </span>
+              ))}
+            </div>
+            {canManageCircle && isEventActive && nonMembers.length > 0 && (
+              <form onSubmit={handleAddMember} className="flex items-center gap-2 pt-1">
+                <select
+                  value={newMemberId}
+                  onChange={(e) => setNewMemberId(e.target.value)}
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
+                >
+                  <option value="">افزودن عضو به رویداد...</option>
+                  {nonMembers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" size="sm" disabled={busy || !newMemberId}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>افزودن</span>
+                </Button>
+              </form>
+            )}
+          </div>
+
             {eventCircle.description && (
               <p className="text-xs sm:text-sm text-[var(--ink-muted)] leading-6 max-w-2xl">
                 {eventCircle.description}
@@ -1079,7 +1157,7 @@ export default function EventDetailPage() {
             )}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 lg:gap-5 border-t lg:border-t-0 lg:border-r border-[var(--border-hairline)] pt-4 lg:pt-0 lg:pr-6">
+          <div hidden={isMentorView} className={(isMentorView ? "hidden " : "") + "flex flex-col sm:flex-row items-stretch sm:items-center gap-4 lg:gap-5 border-t lg:border-t-0 lg:border-r border-[var(--border-hairline)] pt-4 lg:pt-0 lg:pr-6"}>
             <div className="flex items-center gap-3.5 shrink-0">
               <div className="relative h-20 w-20 flex items-center justify-center">
                 <svg className="h-20 w-20 -rotate-90" viewBox="0 0 84 84">
@@ -1127,7 +1205,7 @@ export default function EventDetailPage() {
             </div>
           </div>
         </div>
-      </section>}
+      </section>
 
       {/* Diagnostics */}
       {!isMentorView && analysis.healthReasons.length > 0 && (
@@ -1219,7 +1297,7 @@ export default function EventDetailPage() {
                 onDragOver={event => { if (draggedTask) event.preventDefault(); }}
                 onDrop={event => { if (draggedTask) { event.preventDefault(); void moveTask(roleId, null); } }}>
                 <h3 className="font-semibold text-sm">{roleId ? roles.find(r => r.id === roleId)?.title ?? rawById.get(tasks[0]?.id)?.roleTitle ?? "تیم رویداد" : "تسک‌های عمومی رویداد"}</h3>
-            {board ? <KanbanBoard tasks={tasks}
+            {board ? <KanbanBoard tasks={tasks} taskExtras={taskExtras} taskAction={deleteAction}
               reorder={canManageCircle && isEventActive ? {
                 start: setDraggedTask,
                 end: () => setDraggedTask(null),
@@ -1235,6 +1313,8 @@ export default function EventDetailPage() {
               onDropTransition={()=>{}}
               onQuickComplete={t=>{if(canCompleteTask(t)) void handleToggleComplete(t);else setFocusedTaskId(t.id)}} />
             : <TaskTable
+              taskExtras={taskExtras}
+              taskAction={deleteAction}
               tasks={tasks}
               reorder={canManageCircle && isEventActive ? {
                 start: setDraggedTask,
@@ -1252,23 +1332,7 @@ export default function EventDetailPage() {
               </section>
             ))}
 
-            {canManageCircle && isEventActive && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[var(--ink-muted)]">حذف سریع تسک:</span>
-                {rawTasks.map((rt) => (
-                  <button
-                    key={rt.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleSoftDeleteTask(rt.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span className="truncate max-w-[140px]">{rt.title}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+
           </div>
         )}
 
@@ -1397,60 +1461,7 @@ export default function EventDetailPage() {
 
       {/* Members & Working Roles */}
       {(members.length > 0 || roles.length > 0 || canManageCircle) && (
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-[var(--accent)]" />
-              <h2 className="text-sm font-bold">اعضای رویداد ({toPersianDigits(members.length)})</h2>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {members.map((m) => (
-                <span
-                  key={m.userId}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs"
-                >
-                  <span>{m.fullName}</span>
-                  {m.userId === eventCircle.ownerId && (
-                    <span className="text-[10px] text-[var(--accent)] font-semibold">
-                      (کوردینیتور)
-                    </span>
-                  )}
-                  {canManageCircle && isEventActive && m.userId !== eventCircle.ownerId && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRemoveMember(m.userId)}
-                      title="حذف عضو از رویداد"
-                      className="text-[var(--ink-subtle)] hover:text-rose-600 cursor-pointer"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-              ))}
-            </div>
-            {canManageCircle && isEventActive && nonMembers.length > 0 && (
-              <form onSubmit={handleAddMember} className="flex items-center gap-2 pt-1">
-                <select
-                  value={newMemberId}
-                  onChange={(e) => setNewMemberId(e.target.value)}
-                  className="h-8 flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 text-xs outline-none"
-                >
-                  <option value="">افزودن عضو به رویداد...</option>
-                  {nonMembers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName}
-                    </option>
-                  ))}
-                </select>
-                <Button type="submit" size="sm" disabled={busy || !newMemberId}>
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>افزودن</span>
-                </Button>
-              </form>
-            )}
-          </div>
-
+        <section className="space-y-4">
           <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
             <h2 className="text-sm font-bold">نقش‌های کاری و منتورها ({toPersianDigits(roles.length)})</h2>
             <div className="space-y-2">
@@ -1558,22 +1569,6 @@ export default function EventDetailPage() {
       )}
 
       {/* Critical Path Graph */}
-      {canManageCircle && isEventActive && (
-        <details className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 text-xs">
-          <summary className="cursor-pointer font-bold">زمان‌بندی و پیش‌نیازهای تسک‌ها</summary>
-          {rawTasks.filter(t=>t.status!=="cancelled").map(t=>(
-            <form key={t.id+t.updatedAt} className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-3"
-              onSubmit={e=>{e.preventDefault(); const f=new FormData(e.currentTarget);
-                void updateDependencies(t.id,f.getAll("requires").map(String),Number(f.get("days")),t.dueAt??undefined)}}>
-              <button type="button" className="text-[var(--accent)]" onClick={()=>setFocusedTaskId(t.id)}>{t.title} · {t.dueAt ? formatRelativeJalali(t.dueAt).label : "ثبت موعد"}</button>
-              <label>مدت (روز) <input name="days" required min={1} max={3650} type="number" defaultValue={t.durationDays??""} className="h-9 w-20 rounded-lg bg-[var(--bg-canvas)] px-2"/></label>
-              <details><summary className="cursor-pointer">پیش‌نیازها</summary>
-                {rawTasks.filter(a=>a.id!==t.id && a.status!=="cancelled").map(a=>
-                  <label key={a.id} className="block p-1"><input type="checkbox" name="requires" value={a.id} defaultChecked={edges.some(e=>e.taskId===t.id && e.requiresId===a.id)}/> {a.title}</label>)}
-              </details>
-              <Button size="sm" type="submit" disabled={!t.dueAt}>ذخیره</Button>
-            </form>))}
-        </details>)}
       {(canManageCircle || mentoredRoleIds.length > 0) && (analysis.criticalPathIds.length ? <CriticalPathGraph
         analysis={analysis}
         archifyWorkflow={archifyWorkflow}
@@ -1595,6 +1590,7 @@ export default function EventDetailPage() {
 
       <TaskDetailDrawer
         taskId={focusedTaskId}
+        planning={planning}
         v2Mode
         onClose={() => setFocusedTaskId(null)}
         onChanged={loadData}

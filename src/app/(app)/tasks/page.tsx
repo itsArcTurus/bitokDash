@@ -1,6 +1,6 @@
 "use client";
 
-import { BitWorkSection } from "@/components/tasks/bit-work-section";
+import Link from "next/link";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -187,6 +187,12 @@ function StandaloneTasksInner() {
     window.addEventListener("bitok:data-changed", onRefresh);
     return () => window.removeEventListener("bitok:data-changed", onRefresh);
   }, [loadData]);
+
+  useEffect(() => {
+    if (focusedTaskId && rawTasks.some(task => task.id === focusedTaskId && "steps" in task && Array.isArray(task.steps))) {
+      router.replace("/bit-work#work-" + encodeURIComponent(focusedTaskId));
+    }
+  }, [focusedTaskId, rawTasks, router]);
 
   const isSecretary = Boolean(me?.permissions.isSecretary);
   const manageableBits = useMemo(() => {
@@ -432,7 +438,7 @@ function StandaloneTasksInner() {
 
   return (
     <div className="space-y-4">
-      <BitWorkSection bits={manageableBits} termId={selectedTermId} canCreate={canCreate} onSelect={setFocusedTaskId} />
+      <Link href="/bit-work" className="inline-block rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-sm font-semibold">کارهای بیت</Link>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">

@@ -133,6 +133,10 @@ describe("standalone tasks 6-role RBAC", () => {
     const [first, next] = initial.steps!;
     await expect(standaloneLib.updateBitSteps("member", id, { complete: next.id })).rejects.toThrow();
     await expect(standaloneLib.updateBitSteps("member", id, { order: [next.id, first.id] })).rejects.toThrow();
+    await standaloneLib.updateBitSteps("head", id, { stepId: next.id, requiresId: first.id });
+    await expect(standaloneLib.updateBitSteps("head", id, { order: [next.id, first.id] })).rejects.toThrow();
+    await expect(standaloneLib.updateBitSteps("head", id, { remove: first.id })).rejects.toThrow();
+    await standaloneLib.updateBitSteps("head", id, { stepId: next.id, requiresId: null });
     await standaloneLib.updateBitSteps("head", id, { order: [next.id, first.id] });
     expect((await find()).assigneeId).toBe("head");
     await standaloneLib.updateBitSteps("head", id, { complete: next.id });

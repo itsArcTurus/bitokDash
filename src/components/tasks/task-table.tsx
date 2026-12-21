@@ -20,6 +20,8 @@ export interface V2TaskTableMeta {
 export function TaskTable({
   tasks,
   reorder,
+  taskExtras,
+  taskAction,
   onSelectTask,
   onToggleComplete,
   onInlineAssign,
@@ -29,6 +31,8 @@ export function TaskTable({
   eligibleMembersByTaskId,
 }: {
   tasks: HydratedTask[];
+  taskExtras?: (taskId: string) => React.ReactNode;
+  taskAction?: (taskId: string) => React.ReactNode;
   reorder?: { start: (id: string) => void; end: () => void; drop: (id: string) => void };
   onSelectTask: (id: string) => void;
   onToggleComplete: (task: HydratedTask) => Promise<void>;
@@ -53,6 +57,7 @@ export function TaskTable({
               <th className="px-3 py-3 font-semibold">وضعیت</th>
               <th className="px-3 py-3 font-semibold">اولویت</th>
               <th className="px-3 py-3 font-semibold">ددلاین</th>
+              {taskAction && <th scope="col" aria-label="عملیات" />}
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-hairline)]">
@@ -167,6 +172,7 @@ export function TaskTable({
                         )}
                       </div>
                     </button>
+                    {taskExtras?.(t.id)}
                   </td>
 
                   <td className="px-3 py-3 whitespace-nowrap">
@@ -230,6 +236,7 @@ export function TaskTable({
                       </span>
                     )}
                   </td>
+                  {taskAction && <td className="px-2">{taskAction(t.id)}</td>}
                 </tr>
               );
             })}

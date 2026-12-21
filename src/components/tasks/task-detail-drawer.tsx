@@ -68,6 +68,7 @@ export function TaskDetailDrawer({
   onClose,
   onChanged,
   onSelectTask,
+  planning,
 }: {
   taskId: string | null;
   allTasks?: HydratedTask[];
@@ -76,6 +77,7 @@ export function TaskDetailDrawer({
   v2Mode?: boolean;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
+  planning?: React.ReactNode;
   onSelectTask?: (id: string) => void;
 }) {
   if (v2Mode) {
@@ -85,6 +87,7 @@ export function TaskDetailDrawer({
         onClose={onClose}
         onChanged={onChanged}
         onSelectTask={onSelectTask}
+        planning={planning}
       />
     );
   }

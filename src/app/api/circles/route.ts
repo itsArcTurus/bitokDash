@@ -10,7 +10,7 @@ import { createCircle, getCircleTreeForUser } from "@/lib/system-structure";
 
 const CreateCircleSchema = z.object({
   parentId: z.string().min(1),
-  kind: z.enum(["bit", "event", "workgroup"]),
+  kind: z.enum(["bit", "event"]),
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(1000).optional().default(""),
   slug: z.string().trim().max(80).optional(),

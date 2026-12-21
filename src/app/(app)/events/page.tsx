@@ -78,7 +78,6 @@ export default function EventsDirectoryPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDesc, setNewDesc] = useState("");
-  const [newKind, setNewKind] = useState<"event" | "workgroup">("event");
   const [newParentId, setNewParentId] = useState("");
   const [newOwnerId, setNewOwnerId] = useState("");
   const [newMemberIds, setNewMemberIds] = useState<string[]>([]);
@@ -158,7 +157,7 @@ export default function EventsDirectoryPage() {
   const eventsList = useMemo(() => {
     const q = search.trim().toLowerCase();
     return circles
-      .filter((c) => (c.kind === "event" || c.kind === "workgroup") && c.permissions.canView)
+      .filter((c) => c.kind === "event" && c.permissions.canView)
       .filter((c) => {
         if (!selectedTermId) return true;
         if (selectedTermId === "legacy") return !c.termId;
@@ -182,7 +181,7 @@ export default function EventsDirectoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           parentId: newParentId,
-          kind: newKind,
+          kind: "event",
           title: newTitle.trim(),
           description: newDesc.trim(),
           ownerId: newOwnerId,
@@ -217,19 +216,22 @@ export default function EventsDirectoryPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">
-            رویدادها و کارگروه‌ها
+            رویدادها
           </h1>
           <p className="text-xs text-[var(--ink-muted)] mt-0.5">
             مدیریت رویدادهای تخصصی، مسیر بحرانی، همکاری بین بیت‌ها و تسک‌های هر دایره
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+        <Link href="/bit-work" className="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-sm font-semibold">کارهای بیت</Link>
         {creatableParents.length > 0 && (!me?.terms.length || selectedTermId === me.activeTerm?.id) && (
           <Button size="sm" onClick={() => setModalOpen(true)}>
             <CalendarPlus className="h-3.5 w-3.5" />
             <span>+ رویداد جدید</span>
           </Button>
         )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -323,7 +325,7 @@ export default function EventsDirectoryPage() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Badge className="bg-[var(--bg-recessed)] text-[var(--ink-muted)] border-[var(--border-hairline)]">
-                        {ev.kind === "workgroup" ? "کارگروه" : "رویداد"}
+                        رویداد
                       </Badge>
                       {ev.status !== "active" && (
                         <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -402,7 +404,7 @@ export default function EventsDirectoryPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="ساخت رویداد یا کارگروه جدید"
+        title="ساخت رویداد جدید"
       >
         <form onSubmit={handleCreateEvent} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -423,19 +425,7 @@ export default function EventsDirectoryPage() {
                 ))}
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
-                نوع
-              </label>
-              <select
-                value={newKind}
-                onChange={(e) => setNewKind(e.target.value as "event" | "workgroup")}
-                className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
-              >
-                <option value="event">رویداد (Event)</option>
-                <option value="workgroup">کارگروه (Workgroup)</option>
-              </select>
-            </div>
+
           </div>
 
           <div>

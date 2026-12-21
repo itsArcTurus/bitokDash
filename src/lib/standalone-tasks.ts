@@ -184,15 +184,30 @@ export async function reorderBitWork(actorId: string, taskId: string, beforeId: 
   });
 }
 
-export async function updateBitSteps(actorId: string, taskId: string, action: { complete: string } | { order: string[] }) {
+export async function updateBitSteps(actorId: string, taskId: string, action: { complete: string } | { order: string[] } | { remove: string } | { stepId: string; requiresId: string | null }) {
   const task = (await listStandaloneTasksForUser(actorId)).find(item => item.id === taskId);
-  if (!task?.steps || task.status !== "in_progress") throw Error("کار فعال یافت نشد.");
+  if (!task?.steps || !["in_progress", "unassigned"].includes(task.status)) throw Error("کار فعال یافت نشد.");
   const steps = task.steps;
   const current = steps.find(step => !step.completed);
-  if (!current) throw Error("کار تکمیل شده است.");
+  if (!current) {
+    if (!task.canManage || !("complete" in action) || action.complete !== "") throw Error("مجوز تکمیل این کار را ندارید.");
+    await systemDb.update(standaloneTasks).set({ assigneeId: actorId, status: "completed", completedAt: nowIso(), updatedAt: nowIso() })
+      .where(and(eq(standaloneTasks.id, task.id), eq(standaloneTasks.updatedAt, task.updatedAt), isNull(standaloneTasks.deletedAt)));
+    return;
+  }
   if ("complete" in action) {
     if (!task.canChangeStatus || action.complete !== current.id) throw Error("مجوز تکمیل این گام را ندارید.");
     current.completed = true;
+  } else if ("remove" in action || "stepId" in action) {
+    if (!task.canManage) throw Error("مجوز تغییر گام را ندارید.");
+    const index = steps.findIndex(step => step.id === ("remove" in action ? action.remove : action.stepId) && !step.completed);
+    if (index < 0) throw Error("گام فعال یافت نشد.");
+    if ("remove" in action) {
+      if (steps.some(step => step.requiresId === action.remove)) throw Error("ابتدا پیش‌نیاز گام وابسته را تغییر دهید.");
+      steps.splice(index, 1);
+    } else {
+      steps[index].requiresId = action.requiresId;
+    }
   } else {
     if (!task.canManage) throw Error("مجوز تغییر ترتیب را ندارید.");
     const pending = steps.filter(step => !step.completed);
@@ -200,10 +215,14 @@ export async function updateBitSteps(actorId: string, taskId: string, action: { 
         action.order.some(id => !pending.some(step => step.id === id))) throw Error("ترتیب گام‌ها معتبر نیست.");
     steps.splice(0, steps.length, ...steps.filter(step => step.completed), ...action.order.map(id => pending.find(step => step.id === id)!));
   }
+  for (const [index, step] of steps.entries()) {
+    if (step.requiresId && !steps.slice(0, index).some(candidate => candidate.id === step.requiresId))
+      throw Error("پیش‌نیاز «" + step.title + "» باید قبل از آن قرار بگیرد.");
+  }
   const next = steps.find(step => !step.completed);
   if (next) await assertValidAssignee(next.assigneeId, task.bitId);
-  const updated = await systemDb.update(standaloneTasks).set({ steps, assigneeId: next?.assigneeId ?? current.assigneeId,
-    status: next ? "in_progress" : "completed", completedAt: next ? null : nowIso(), updatedAt: nowIso() })
+  const updated = await systemDb.update(standaloneTasks).set({ steps, assigneeId: next?.assigneeId ?? (steps.length ? current.assigneeId : null),
+    status: next ? "in_progress" : steps.length ? "completed" : "unassigned", completedAt: next || !steps.length ? null : nowIso(), updatedAt: nowIso() })
     .where(and(eq(standaloneTasks.id, task.id), eq(standaloneTasks.updatedAt, task.updatedAt), isNull(standaloneTasks.deletedAt))).returning({ id: standaloneTasks.id });
   if (!updated.length) throw Error("کار تغییر کرده است. دوباره تلاش کنید.");
 }

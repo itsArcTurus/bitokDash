@@ -105,10 +105,12 @@ export function V2TaskDetailModal({
   onClose,
   onChanged,
   onSelectTask,
+  planning,
 }: {
   taskId: string | null;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
+  planning?: React.ReactNode;
   onSelectTask?: (id: string) => void;
 }) {
   const { me } = useApp();
@@ -289,6 +291,7 @@ export function V2TaskDetailModal({
         </div>
       ) : (
         <div className="space-y-5 text-xs">
+          {planning}
           {/* Status & Context Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-recessed)]/50 p-3">
             <div className="flex flex-wrap items-center gap-2">
