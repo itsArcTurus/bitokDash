@@ -74,6 +74,7 @@ interface ManageableCircleOption {
   id: string;
   title: string;
   kind: string;
+  canChooseMentor: boolean;
   members: Array<{ userId: string; fullName: string }>;
 }
 
@@ -118,11 +119,16 @@ export default function RolesAndMentorsPage() {
     return () => window.removeEventListener("bitok:data-changed", onRefresh);
   }, [loadAll]);
 
+  const circleOptions = useMemo(
+    () => [...manageableCircles].sort((a, b) => Number(b.kind === "event") - Number(a.kind === "event")),
+    [manageableCircles]
+  );
+
   useEffect(() => {
-    if (createOpen && !newCircleId && manageableCircles.length > 0) {
-      setNewCircleId(manageableCircles[0].id);
+    if (createOpen && !newCircleId && circleOptions.length > 0) {
+      setNewCircleId(circleOptions[0].id);
     }
-  }, [createOpen, newCircleId, manageableCircles]);
+  }, [createOpen, newCircleId, circleOptions]);
 
   const circleOptionsMap = useMemo(
     () => new Map(manageableCircles.map((c) => [c.id, c])),
@@ -180,7 +186,7 @@ export default function RolesAndMentorsPage() {
         body: JSON.stringify({
           title: newTitle.trim(),
           description: newDesc.trim(),
-          mentorId: newMentorId || null,
+          mentorId: circleOptionsMap.get(newCircleId)?.canChooseMentor ? newMentorId || undefined : me?.user.id,
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -194,6 +200,30 @@ export default function RolesAndMentorsPage() {
       setNewMentorId("");
       setCreateOpen(false);
       await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createTeamTask = async (event: React.FormEvent<HTMLFormElement>, role: RoleItem) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const title = String(fields.get("title") ?? "").trim();
+    if (!title) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(role.circleId)}/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, roleId: role.id, assigneeId: fields.get("assignee") || null }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || "ثبت تسک ممکن نشد.");
+      form.reset();
+      window.dispatchEvent(new Event("bitok:data-changed"));
+      showToast("تسک در تیم و رویداد ثبت شد.", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "ثبت تسک ممکن نشد.", "error");
     } finally {
       setBusy(false);
     }
@@ -278,10 +308,10 @@ export default function RolesAndMentorsPage() {
           </p>
         </div>
 
-        {manageableCircles.length > 0 && (
+        {circleOptions.length > 0 && (
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="h-3.5 w-3.5" />
-            <span>+ نقش کاری جدید</span>
+            <span>تیم یا نقش کاری جدید</span>
           </Button>
         )}
       </div>
@@ -332,9 +362,9 @@ export default function RolesAndMentorsPage() {
                           </div>
                         </div>
                         <Link
-                          href={`/events/${r.circleId}`}
+                          href={`#team-${r.id}`} onClick={() => { setCircleFilter(""); setSearch(""); }}
                           className="text-[var(--ink-muted)] hover:text-[var(--accent)]"
-                          title="مشاهده رویداد"
+                          title="مشاهده و مدیریت تیم"
                         >
                           <ArrowUpLeft className="h-4 w-4" />
                         </Link>
@@ -490,8 +520,8 @@ export default function RolesAndMentorsPage() {
               icon={Users}
               title="نقش کاری در دسترس شما ثبت نشده است"
               description={
-                manageableCircles.length > 0
-                  ? "از دکمهٔ «+ نقش کاری جدید» برای تعریف تیم‌ها و منتورهای رویدادها استفاده کنید."
+                circleOptions.length > 0
+                  ? "از دکمهٔ «تیم یا نقش کاری جدید» برای تعریف تیم‌ها و منتورهای رویدادها استفاده کنید."
                   : "در حال حاضر عضو یا منتور نقشی نیستید."
               }
             />
@@ -535,7 +565,7 @@ export default function RolesAndMentorsPage() {
                         );
                         return (
                           <div
-                            key={r.id}
+                            id={`team-${r.id}`} key={r.id}
                             className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 space-y-3 text-xs"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -585,6 +615,19 @@ export default function RolesAndMentorsPage() {
                               )}
                             </div>
 
+                            {r.canManageRole && r.circleStatus === "active" && (r.circleKind === "event" || r.circleKind === "workgroup") && (
+                              <details className="rounded-lg border border-[var(--border-hairline)] p-2">
+                                <summary className="cursor-pointer font-semibold">تسک جدید برای این تیم</summary>
+                                <form className="mt-2 flex flex-wrap gap-2" onSubmit={(event) => void createTeamTask(event, r)}>
+                                  <input required name="title" maxLength={160} aria-label="عنوان تسک" placeholder="عنوان تسک" className="min-w-0 flex-1 rounded border p-2" />
+                                  <select name="assignee" aria-label="مسئول تسک" className="rounded border p-2">
+                                    <option value="">بدون مسئول</option>
+                                    {r.members.map(m => <option key={m.userId} value={m.userId}>{m.fullName}</option>)}
+                                  </select>
+                                  <Button type="submit" size="sm" disabled={busy}>ثبت تسک</Button>
+                                </form>
+                              </details>
+                            )}
                             {/* Role Members */}
                             <div className="space-y-2">
                               <div className="text-[11px] font-medium text-[var(--ink-muted)]">
@@ -672,12 +715,12 @@ export default function RolesAndMentorsPage() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="ساخت نقش کاری جدید"
+        title="ساخت تیم یا نقش کاری در رویداد"
       >
         <form onSubmit={handleCreateRole} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
-              دایره (رویداد، کارگروه یا بیت)
+              رویداد یا دایرهٔ تیم
             </label>
             <select
               required
@@ -688,7 +731,7 @@ export default function RolesAndMentorsPage() {
               }}
               className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
             >
-              {manageableCircles.map((c) => (
+              {circleOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
                 </option>
@@ -721,9 +764,9 @@ export default function RolesAndMentorsPage() {
             />
           </div>
 
-          <div>
+          {circleOptionsMap.get(newCircleId)?.canChooseMentor && <div>
             <label className="block text-xs font-medium text-[var(--ink-muted)] mb-1">
-              منتور مسئول نقش (از اعضای دایره)
+              منتور مسئول تیم (از اعضای رویداد)
             </label>
             <select
               value={newMentorId}
@@ -731,16 +774,13 @@ export default function RolesAndMentorsPage() {
               className="h-9 w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-xs outline-none"
             >
               <option value="">بدون منتور</option>
-              {(selectedCircleMembers.length > 0
-                ? selectedCircleMembers
-                : (me?.members ?? []).map((m) => ({ userId: m.id, fullName: m.fullName }))
-              ).map((m) => (
+              {selectedCircleMembers.map((m) => (
                 <option key={m.userId} value={m.userId}>
                   {m.fullName}
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>

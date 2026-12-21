@@ -318,27 +318,23 @@ export async function getRolesOverviewForUser(actorId: string) {
   const manageableCircles = entries
     .filter(
       (e) =>
-        e.permissions.canManageCircle &&
+        (e.permissions.canManageCircle || (e.isMember && e.mentoredRoleIds.length > 0)) &&
         e.circle.status === "active" &&
-        (e.circle.kind === "event" || e.circle.kind === "workgroup" || e.circle.kind === "bit")
+        (e.circle.kind === "event" || (e.permissions.canManageCircle && (e.circle.kind === "bit" || e.circle.kind === "workgroup")))
     )
     .map((e) => {
       const circleMems = membershipRows
-        .filter((m) => m.circleId === e.circle.id)
+        .filter((m) => m.circleId === e.circle.id && m.userId !== e.circle.ownerId && usersRows.some(u => u.id === m.userId && u.isActive))
         .map((m) => ({
           userId: m.userId,
           fullName: userMap.get(m.userId) ?? "",
         }));
-      if (e.circle.ownerId && !circleMems.some((m) => m.userId === e.circle.ownerId)) {
-        circleMems.unshift({
-          userId: e.circle.ownerId,
-          fullName: userMap.get(e.circle.ownerId) ?? "",
-        });
-      }
+
       return {
         id: e.circle.id,
         title: e.circle.title,
         kind: e.circle.kind,
+        canChooseMentor: e.permissions.canManageCircle,
         members: circleMems,
       };
     });

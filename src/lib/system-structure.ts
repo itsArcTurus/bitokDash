@@ -586,11 +586,16 @@ export async function createCircleRole(input: {
   mentorId?: string;
 }) {
   if (!input.title.trim()) throw new Error("عنوان نقش الزامی است.");
-  await requireCircleOwner(input.actorId, input.circleId);
-  const [circle] = await systemDb
-    .select({ ownerId: circles.ownerId })
-    .from(circles)
-    .where(eq(circles.id, input.circleId));
+  await assertWritableCircle(input.circleId);
+  const perms = await getCirclePermissions(input.actorId, input.circleId);
+  const [circle] = await systemDb.select().from(circles).where(eq(circles.id, input.circleId));
+  if (!perms?.canManageCircle) {
+    const [existing] = await systemDb.select({ id: circleRoles.id }).from(circleRoles)
+      .where(and(eq(circleRoles.circleId, input.circleId), eq(circleRoles.mentorId, input.actorId))).limit(1);
+    if (circle?.kind !== "event" || !existing || !perms?.canManageRole(existing.id) || input.mentorId !== input.actorId) {
+      throw new Error("مجوز ساخت تیم با این منتور در رویداد را ندارید.");
+    }
+  }
   if (input.mentorId === circle?.ownerId) {
     throw new Error("Owner در Circle خودش نقش کاری دیگری نمی‌گیرد.");
   }

@@ -113,7 +113,15 @@ describe("roles & mentors overview 6-role RBAC and scoped workload", () => {
     expect(mentorRes.roles[0].isMyMentoredRole).toBe(true);
     expect(mentorRes.roles[0].canManageCircle).toBe(false);
     expect(mentorRes.teamWorkload.some((w) => w.userId === "member")).toBe(true);
-    expect(mentorRes.manageableCircles).toHaveLength(0);
+    expect(mentorRes.manageableCircles.map(c => c.id)).toEqual([mentorRes.roles[0].circleId]);
+    const circleId = mentorRes.roles[0].circleId;
+    const teamId = await structure.createCircleRole({ actorId: "mentor", circleId, title: "تیم بازی", mentorId: "mentor" });
+    await expect(structure.createCircleRole({ actorId: "member", circleId, title: "تیم غیرمجاز", mentorId: "member" })).rejects.toThrow();
+    await expect(structure.createCircleRole({ actorId: "mentor", circleId, title: "تیم", mentorId: "member" })).rejects.toThrow();
+    await structure.addRoleMember({ actorId: "mentor", roleId: teamId, userId: "member" });
+    const taskId = await tasksLib.createEventTask({ actorId: "mentor", eventId: circleId, roleId: teamId, title: "تمرین", assigneeId: "member" });
+    const tasks = await tasksLib.listTasksForUser("coord", {eventId: circleId});
+    expect(tasks.find(t => t.id === taskId)?.roleId).toBe(teamId);
 
     // Mentor CANNOT change the mentor of any role (not even their own)
     await expect(
@@ -126,7 +134,7 @@ describe("roles & mentors overview 6-role RBAC and scoped workload", () => {
 
     // Role member sees only their own role, and NO teamWorkload of others
     const memberRes = await rolesOverviewLib.getRolesOverviewForUser("member");
-    expect(memberRes.roles).toHaveLength(1);
+    expect(memberRes.roles).toHaveLength(2);
     expect(memberRes.roles[0].isMyMemberRole).toBe(true);
     expect(memberRes.teamWorkload).toHaveLength(0);
 

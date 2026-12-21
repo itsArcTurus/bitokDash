@@ -461,6 +461,17 @@ export default function EventDetailPage() {
     return { hydratedTasks: list, v2MetaById: meta, eligibleMembersByTaskId: eligible };
   }, [rawTasks, roles, members, pendingRequestTaskIds, isEventActive, parentCircle, eventCircle?.id, selectedTermId]);
 
+  const teamGroups = useMemo(() => {
+    const groups = new Map<string | null, HydratedTask[]>();
+    for (const task of hydratedTasks) {
+      const key = rawById.get(task.id)?.roleId ?? null;
+      const group = groups.get(key);
+      if (group) group.push(task);
+      else groups.set(key, [task]);
+    }
+    return Array.from(groups.entries());
+  }, [hydratedTasks, rawById]);
+
   const canManageTask = useCallback(
     (task: HydratedTask) => {
       if (!isEventActive) return false;
@@ -1157,10 +1168,13 @@ export default function EventDetailPage() {
           </p>
         ) : (
           <div id="event-tasks" className="space-y-3 scroll-mt-24">
-            {board ? <KanbanBoard tasks={hydratedTasks}
+            {teamGroups.map(([roleId, tasks]) => (
+              <section key={roleId ?? "general"} className="space-y-2">
+                <h3 className="font-semibold text-sm">{roleId ? roles.find(r => r.id === roleId)?.title ?? rawById.get(tasks[0].id)?.roleTitle ?? "تیم رویداد" : "تسک‌های عمومی رویداد"}</h3>
+            {board ? <KanbanBoard tasks={tasks}
               v2Columns={(Object.keys(V2_STATUS_META) as V2Status[]).map((id,i)=>({
                 id,title:V2_STATUS_META[id].label,dotColor:["#5272ef","#d97706","#0d9488","#64748b","#dc2626"][i],
-                items:hydratedTasks.filter(t=>rawById.get(t.id)?.status===id)
+                items:tasks.filter(t=>rawById.get(t.id)?.status===id)
               }))}
               canDragTaskOverride={canCompleteTask}
               onSelectTask={setFocusedTaskId}
@@ -1168,7 +1182,7 @@ export default function EventDetailPage() {
               onDropTransition={()=>{}}
               onQuickComplete={t=>{if(canCompleteTask(t)) void handleToggleComplete(t);else setFocusedTaskId(t.id)}} />
             : <TaskTable
-              tasks={hydratedTasks}
+              tasks={tasks}
               v2MetaById={v2MetaById}
               canManageTask={canManageTask}
               canCompleteTask={canCompleteTask}
@@ -1177,6 +1191,8 @@ export default function EventDetailPage() {
               onToggleComplete={handleToggleComplete}
               onInlineAssign={handleInlineAssign}
             />}
+              </section>
+            ))}
 
             {canManageCircle && isEventActive && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
