@@ -12,6 +12,8 @@ import {
   systemAudit,
   systemUsers,
   taskAssignments, standaloneTasks,
+  taskRequests, prerequisites, systemMeetings, systemMeetingAttendees,
+  systemNotifications, systemInvites,
 } from "@/db/system-schema";
 import {
   assertCirclePlacement,
@@ -318,6 +320,55 @@ export async function archiveEvent(input: { actorId: string; circleId: string })
       afterJson: JSON.stringify({ status: "archived", archivedAt: now }),
       createdAt: now,
     });
+  });
+}
+
+export async function restoreEvent(input: { actorId: string; circleId: string }) {
+  const [circle] = await systemDb.select().from(circles).where(eq(circles.id, input.circleId));
+  if (!circle || (circle.kind !== "event" && circle.kind !== "workgroup")) throw new Error("ایونت یافت نشد.");
+  const permissions = await getCirclePermissions(input.actorId, circle.id);
+  if (!permissions?.canManageCircle) throw new Error("مجوز مدیریت ایونت را ندارید.");
+  if (circle.status !== "archived") throw new Error("ایونت آرشیوشده نیست.");
+  const now = timestamp();
+  await systemDb.transaction(async (tx) => {
+    await tx.update(circles).set({ status: "active", completedAt: null, archivedAt: null }).where(eq(circles.id, circle.id));
+    await tx.insert(systemAudit).values({ id: crypto.randomUUID(), circleId: circle.id, actorId: input.actorId,
+      entityType: "circle", entityId: circle.id, action: "event.restored", createdAt: now });
+  });
+}
+
+export async function deleteEventPermanently(input: { actorId: string; circleId: string }) {
+  const [circle] = await systemDb.select().from(circles).where(eq(circles.id, input.circleId));
+  if (!circle || circle.kind !== "event") throw new Error("ایونت یافت نشد.");
+  const permissions = await getCirclePermissions(input.actorId, circle.id);
+  if (!permissions?.canManageCircle) throw new Error("مجوز حذف ایونت را ندارید.");
+  const children = await systemDb.select({ id: circles.id }).from(circles).where(eq(circles.parentId, circle.id));
+  const circleIds = [circle.id, ...children.map((child) => child.id)];
+  await systemDb.transaction(async (tx) => {
+    const tasks = await tx.select({ id: eventTasks.id }).from(eventTasks).where(inArray(eventTasks.eventId, circleIds));
+    const taskIds = tasks.map((task) => task.id);
+    const roles = await tx.select({ id: circleRoles.id }).from(circleRoles).where(inArray(circleRoles.circleId, circleIds));
+    const roleIds = roles.map((role) => role.id);
+    const meetings = await tx.select({ id: systemMeetings.id }).from(systemMeetings).where(inArray(systemMeetings.circleId, circleIds));
+    if (meetings.length) await tx.delete(systemMeetingAttendees).where(inArray(systemMeetingAttendees.meetingId, meetings.map((meeting) => meeting.id)));
+    await tx.delete(systemMeetings).where(inArray(systemMeetings.circleId, circleIds));
+    if (taskIds.length) {
+      await tx.delete(prerequisites).where(inArray(prerequisites.taskId, taskIds));
+      await tx.delete(prerequisites).where(inArray(prerequisites.requiresId, taskIds));
+      await tx.delete(taskRequests).where(inArray(taskRequests.taskId, taskIds));
+      await tx.delete(taskAssignments).where(inArray(taskAssignments.taskId, taskIds));
+      await tx.update(eventTasks).set({ parentTaskId: null }).where(inArray(eventTasks.id, taskIds));
+      await tx.delete(eventTasks).where(inArray(eventTasks.id, taskIds));
+    }
+    if (roleIds.length) await tx.delete(roleMembers).where(inArray(roleMembers.roleId, roleIds));
+    await tx.delete(circleRoles).where(inArray(circleRoles.circleId, circleIds));
+    await tx.delete(collaborations).where(inArray(collaborations.eventId, circleIds));
+    await tx.delete(systemNotifications).where(inArray(systemNotifications.circleId, circleIds));
+    await tx.delete(systemAudit).where(inArray(systemAudit.circleId, circleIds));
+    await tx.delete(circleMemberships).where(inArray(circleMemberships.circleId, circleIds));
+    await tx.delete(systemInvites).where(inArray(systemInvites.associationId, circleIds));
+    for (const child of children) await tx.delete(circles).where(eq(circles.id, child.id));
+    await tx.delete(circles).where(eq(circles.id, circle.id));
   });
 }
 

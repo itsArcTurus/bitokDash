@@ -470,4 +470,31 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     await expect(previewInvite(token(coordinator.path))).rejects.toMatchObject({ status: 404 });
     await expect(createInvite("invite-mentor")).rejects.toMatchObject({ status: 403 });
   });
+
+  it("moves tasks atomically and permanently deletes active or archived events with their dependents", async () => {
+    const bit = (await db.select().from(schema.circles)).find((circle) => circle.slug === "zerobit")!;
+    const eventId = await structure.createCircle({ actorId: "head-zero", parentId: bit.id, kind: "event", title: "رویداد حذف آزمایشی", ownerId: "coord-1" });
+    await structure.addCircleMember({ actorId: "coord-1", circleId: eventId, userId: "mentor-1" });
+    await structure.addCircleMember({ actorId: "coord-1", circleId: eventId, userId: "member-1" });
+    const roleId = await structure.createCircleRole({ actorId: "coord-1", circleId: eventId, title: "تیم منتور", mentorId: "mentor-1" });
+    const first = await tasksLib.createEventTask({ actorId: "coord-1", eventId, title: "کار اول", assigneeId: "member-1" });
+    const second = await tasksLib.createEventTask({ actorId: "coord-1", eventId, title: "کار دوم" });
+    await expect(tasksLib.moveTasksToRole({ actorId: "mentor-1", eventId, taskIds: [first], roleId })).rejects.toThrow();
+    await expect(tasksLib.moveTasksToRole({ actorId: "coord-1", eventId, taskIds: [first, second], roleId })).rejects.toThrow();
+    expect((await db.select().from(schema.eventTasks).where(eq(schema.eventTasks.id, second)))[0].roleId).toBeNull();
+    await structure.addRoleMember({ actorId: "coord-1", roleId, userId: "member-1" });
+    await tasksLib.moveTasksToRole({ actorId: "coord-1", eventId, taskIds: [first, second], roleId });
+    expect((await db.select().from(schema.eventTasks).where(eq(schema.eventTasks.id, first)))[0].roleId).toBe(roleId);
+    await structure.archiveEvent({ actorId: "coord-1", circleId: eventId });
+    await structure.restoreEvent({ actorId: "coord-1", circleId: eventId });
+    await expect(structure.deleteEventPermanently({ actorId: "member-1", circleId: eventId })).rejects.toThrow();
+    await structure.deleteEventPermanently({ actorId: "coord-1", circleId: eventId });
+    expect(await db.select().from(schema.circles).where(eq(schema.circles.id, eventId))).toHaveLength(0);
+    expect(await db.select().from(schema.eventTasks).where(eq(schema.eventTasks.eventId, eventId))).toHaveLength(0);
+    const archivedId = await structure.createCircle({ actorId: "head-zero", parentId: bit.id, kind: "event", title: "رویداد آرشیوی حذف آزمایشی", ownerId: "coord-1" });
+    await structure.archiveEvent({ actorId: "coord-1", circleId: archivedId });
+    await structure.deleteEventPermanently({ actorId: "coord-1", circleId: archivedId });
+    expect(await db.select().from(schema.circles).where(eq(schema.circles.id, archivedId))).toHaveLength(0);
+    expect((await client.execute("PRAGMA foreign_key_check")).rows).toHaveLength(0);
+  });
 });

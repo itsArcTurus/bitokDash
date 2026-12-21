@@ -187,11 +187,13 @@ export async function createMeeting(input: {
       .where(eq(systemUsers.isActive, true));
     targetAttendeeIds = activeUsers.map((u) => u.id);
   } else if (input.audienceType === "core_circle") {
+    const coreMembers = await systemDb.select({ id: systemUsers.id }).from(systemUsers)
+      .where(and(eq(systemUsers.isActive, true), eq(systemUsers.isCoreMember, true)));
     targetAttendeeIds = Array.from(
       new Set(
-        allCircles
+        [...allCircles
           .filter((c) => c.status === "active" && (c.kind === "bit" || c.kind === "association"))
-          .map((c) => c.ownerId)
+          .map((c) => c.ownerId), ...coreMembers.map((member) => member.id)]
       )
     );
   } else if (input.audienceType === "circle") {

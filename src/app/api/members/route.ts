@@ -171,9 +171,10 @@ export async function GET() {
           avatarColor: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
           associationRole: isSecretary
             ? ("secretary" as const)
-            : ownedBits.length > 0
+            : u.isCoreMember || ownedBits.length > 0
               ? ("core_member" as const)
               : ("member" as const),
+          isCoreMember: u.isCoreMember,
           joinedAt: u.createdAt,
           bitRoles,
           roleTags,

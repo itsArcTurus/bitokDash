@@ -76,7 +76,7 @@ async function getProfile() {
     .filter((e) => e.isMember)
     .map((e) => e.circle.id);
   const mentoredRoleIds = visibleEntries.flatMap((e) => e.mentoredRoleIds);
-  const isCoreCircle = isSecretary || ownedBitIds.length > 0;
+  const isCoreCircle = isSecretary || user.isCoreMember || ownedBitIds.length > 0;
   const isCoordinator = coordinatedEventIds.length > 0;
   const isMentor = mentoredRoleIds.length > 0;
   const canViewTrash = isSecretary || ownedBitIds.length > 0 || isCoordinator || isMentor;

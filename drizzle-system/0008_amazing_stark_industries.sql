@@ -1,0 +1,1 @@
+ALTER TABLE `system_users` ADD `is_core_member` integer DEFAULT false NOT NULL;

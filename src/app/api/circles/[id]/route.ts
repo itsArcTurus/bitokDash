@@ -5,7 +5,7 @@ import {
   jsonErr,
   jsonOk,
 } from "@/lib/system-auth";
-import { getCircleDetailForUser, updateCircle } from "@/lib/system-structure";
+import { deleteEventPermanently, getCircleDetailForUser, updateCircle } from "@/lib/system-structure";
 
 const UpdateCircleSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -53,5 +53,17 @@ export async function PATCH(
     return jsonOk({ ok: true });
   } catch (err) {
     return handleRouteError(err, "خطا در ویرایش Circle.");
+  }
+}
+
+export async function DELETE(_req: Request, context: { params: Promise<{ id: string }> }) {
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
+  try {
+    const { id } = await context.params;
+    await deleteEventPermanently({ actorId: user.id, circleId: id });
+    return jsonOk({ ok: true });
+  } catch (err) {
+    return handleRouteError(err, "حذف ایونت انجام نشد.");
   }
 }

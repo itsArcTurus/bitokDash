@@ -8,6 +8,7 @@ export const systemUsers = sqliteTable("system_users", {
   passwordHash: text("password_hash").notNull(),
   fullName: text("full_name").notNull(),
   isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
+  isCoreMember: integer("is_core_member", { mode: "boolean" }).notNull().default(false),
   onboardingCompleted: integer("onboarding_completed", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull(),
 });

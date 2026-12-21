@@ -12,6 +12,7 @@ export interface AssociationMemberRow {
   fullName: string;
   avatarColor: string;
   associationRole: "secretary" | "core_member" | "member";
+  isCoreMember: boolean;
   joinedAt: string;
   bitRoles: Array<{
     bitId: string;
@@ -52,6 +53,7 @@ export function AssociationMembersTable() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [manageableRoles, setManageableRoles] = useState<Array<{ id: string; title: string; circleId: string; circleTitle: string; canManageCircle: boolean }>>([]);
 
   const isSecretary = Boolean(me?.permissions.isSecretary);
 
@@ -69,7 +71,43 @@ export function AssociationMembersTable() {
 
   useEffect(() => {
     loadMembers();
+    fetch("/api/roles").then((response) => response.ok ? response.json() : null)
+      .then((data) => setManageableRoles((data?.roles ?? []).filter((role: { canManageCircle: boolean }) => role.canManageCircle)))
+      .catch(() => {});
   }, [loadMembers, me?.association.id]);
+
+  const updateCoreRole = async (member: AssociationMemberRow) => {
+    setBusyId(member.id);
+    try {
+      const response = await fetch(`/api/members/${encodeURIComponent(member.id)}/core-role`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isCoreMember: !member.isCoreMember }),
+      });
+      const result = await response.json();
+      if (!response.ok) return showToast(result.error || "تغییر نقش انجام نشد.", "error");
+      await Promise.all([loadMembers(), refreshMe()]);
+      showToast("عضویت حلقهٔ اصلی به‌روزرسانی شد.", "success");
+    } finally { setBusyId(null); }
+  };
+
+  const assignScopedRole = async (userId: string, value: string) => {
+    const [kind, id] = value.split(":");
+    if (!kind || !id) return;
+    setBusyId(userId);
+    try {
+      const url = kind === "owner" ? `/api/circles/${encodeURIComponent(id)}/owner` :
+        `/api/members/${encodeURIComponent(userId)}/assign-role`;
+      const response = await fetch(url, { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(kind === "owner" ? { nextOwnerId: userId } : { roleId: id, kind }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "تغییر نقش انجام نشد.");
+      await Promise.all([loadMembers(), refreshMe()]);
+      showToast("نقش عضو ثبت شد.", "success");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "تغییر نقش انجام نشد.", "error");
+    } finally { setBusyId(null); }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -306,10 +344,27 @@ export function AssociationMembersTable() {
                                 : "عضو عادی"}
                           </span>
                         )}
+                        {isSecretary && m.associationRole !== "secretary" && (
+                          <button type="button" disabled={isBusy} onClick={() => void updateCoreRole(m)}
+                            className="mt-1 block text-xs text-[var(--accent)] hover:underline">
+                            {m.isCoreMember ? "لغو عضویت حلقهٔ اصلی" : "افزودن به حلقهٔ اصلی"}
+                          </button>
+                        )}
                       </td>
 
                       {/* Roles & Tags */}
                       <td className="py-3 px-4">
+                        {me?.circles.some(circle => circle.permissions.canManageCircle) && (
+                          <select aria-label={`واگذاری نقش به ${m.fullName}`} value="" disabled={isBusy}
+                            onChange={(event) => void assignScopedRole(m.id, event.target.value)}
+                            className="mb-2 block max-w-48 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-1 text-xs">
+                            <option value="">واگذاری سریع نقش...</option>
+                            {me.circles.filter(circle => circle.kind === "event" && circle.status === "active" && circle.permissions.canManageCircle && circle.ownerId !== m.id)
+                              .map(circle => <option key={circle.id} value={`owner:${circle.id}`}>کوردینیتور · {circle.title}</option>)}
+                            {manageableRoles.map(role => <option key={`mentor-${role.id}`} value={`mentor:${role.id}`}>منتور · {role.circleTitle} / {role.title}</option>)}
+                            {manageableRoles.map(role => <option key={`team-${role.id}`} value={`team:${role.id}`}>عضو تیم · {role.circleTitle} / {role.title}</option>)}
+                          </select>
+                        )}
                         {m.roleTags && m.roleTags.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
                             {m.roleTags.map((tag) => (

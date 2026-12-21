@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   Activity,
@@ -157,6 +157,7 @@ const V2_STATUS_META: Record<V2Status, { label: string; pillClass: string }> = {
 };
 
 export default function EventDetailPage() {
+  const router = useRouter();
   const params = useParams<{ id: string }>();
   const eventId = params?.id ?? "";
   const { me, selectedTermId, refreshMe } = useApp();
@@ -178,6 +179,8 @@ export default function EventDetailPage() {
 
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [bulkRoleId, setBulkRoleId] = useState("");
 
   // Add Task Form
   const [taskTitle, setTaskTitle] = useState("");
@@ -358,6 +361,7 @@ export default function EventDetailPage() {
     meCircle?.permissions.canManageCircle ?? eventCircle?.permissions.canManageCircle
   );
   const canCreateTask = isEventActive && (canManageCircle || mentoredRoleIds.length > 0);
+  const isMentorView = !canManageCircle && mentoredRoleIds.length > 0;
 
   const selectableRolesForCreate = canManageCircle
     ? roles
@@ -822,7 +826,7 @@ export default function EventDetailPage() {
     }
   };
 
-  const handleLifecycle = async (action: "complete" | "archive") => {
+  const handleLifecycle = async (action: "complete" | "archive" | "restore") => {
     setBusy(true);
     try {
       const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}/${action}`, {
@@ -834,7 +838,7 @@ export default function EventDetailPage() {
         return;
       }
       showToast(
-        action === "complete" ? "رویداد تکمیل شد." : "رویداد آرشیو شد.",
+        action === "complete" ? "رویداد تکمیل شد." : action === "restore" ? "رویداد بازگردانده شد." : "رویداد آرشیو شد.",
         "success"
       );
       await loadData();
@@ -842,6 +846,37 @@ export default function EventDetailPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleDeleteEvent = async () => {
+    if (!window.confirm("این رویداد و همهٔ تسک‌ها، تیم‌ها و سوابق وابسته برای همیشه حذف می‌شوند. ادامه می‌دهید؟")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/circles/${encodeURIComponent(eventId)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(data.error || "حذف رویداد ممکن نشد.", "error");
+      await refreshMe();
+      router.push("/events");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const moveSelectedTasks = async () => {
+    if (!selectedTaskIds.length || !bulkRoleId) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/circles/${encodeURIComponent(eventId)}/tasks/bulk-role`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskIds: selectedTaskIds, roleId: bulkRoleId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return showToast(data.error || "انتقال تسک‌ها انجام نشد.", "error");
+      setSelectedTaskIds([]);
+      setBulkRoleId("");
+      await loadData();
+      showToast("تسک‌ها به تیم منتقل شدند.", "success");
+    } finally { setBusy(false); }
   };
 
   if (loading) {
@@ -933,6 +968,14 @@ export default function EventDetailPage() {
               </Button>
             </>
           )}
+          {canManageCircle && eventCircle?.status === "archived" && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void handleLifecycle("restore")}>بازگردانی از آرشیو</Button>
+          )}
+          {canManageCircle && (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void handleDeleteEvent()}>
+              <Trash2 className="h-3.5 w-3.5" /><span>حذف دائمی رویداد</span>
+            </Button>
+          )}
           <Button size="sm" variant="outline" onClick={()=>{
             setBoard(!board);
             document.getElementById("event-tasks")?.scrollIntoView({block:"start"});
@@ -1005,7 +1048,7 @@ export default function EventDetailPage() {
         </form>
       )}
 
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
+      {!isMentorView && <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -1083,10 +1126,10 @@ export default function EventDetailPage() {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* Diagnostics */}
-      {analysis.healthReasons.length > 0 && (
+      {!isMentorView && analysis.healthReasons.length > 0 && (
         <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 flex flex-wrap items-center gap-2">
           {analysis.healthReasons.map((reason, idx) => (
             <span
@@ -1110,6 +1153,28 @@ export default function EventDetailPage() {
             برای ویرایش، زیرتسک، یا ثبت/بررسی درخواست وقفه و انصراف روی عنوان تسک کلیک کنید
           </span>
         </div>
+
+        {canManageCircle && isEventActive && roles.length > 0 && rawTasks.length > 0 && (
+          <details className="rounded-xl border border-[var(--border-hairline)] p-3 text-xs">
+            <summary className="cursor-pointer font-semibold">انتقال چند تسک به تیم منتور</summary>
+            <div className="mt-3 flex max-h-40 flex-wrap gap-2 overflow-auto">
+              {rawTasks.map((task) => (
+                <label key={task.id} className="flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2 py-1">
+                  <input type="checkbox" checked={selectedTaskIds.includes(task.id)} onChange={(event) =>
+                    setSelectedTaskIds((current) => event.target.checked ? [...current, task.id] : current.filter((id) => id !== task.id))} />
+                  {task.title}
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <select aria-label="تیم مقصد" value={bulkRoleId} onChange={(event) => setBulkRoleId(event.target.value)} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+                <option value="">انتخاب تیم مقصد</option>
+                {roles.filter((role) => role.mentorId).map((role) => <option key={role.id} value={role.id}>{role.title}</option>)}
+              </select>
+              <Button size="sm" disabled={busy || !selectedTaskIds.length || !bulkRoleId} onClick={() => void moveSelectedTasks()}>انتقال تسک‌ها</Button>
+            </div>
+          </details>
+        )}
 
         {canCreateTask && (
           <form
@@ -1245,7 +1310,7 @@ export default function EventDetailPage() {
       </section>
 
       {/* Dedicated Inter-Bit Collaborations Section */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
+      {!isMentorView && <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Handshake className="h-4 w-4 text-[var(--accent)]" />
           <h2 className="text-sm font-bold text-[var(--ink-primary)]">
@@ -1335,7 +1400,7 @@ export default function EventDetailPage() {
             </Button>
           </form>
         )}
-      </section>
+      </section>}
 
       {/* Members & Working Roles */}
       {(members.length > 0 || roles.length > 0 || canManageCircle) && (
