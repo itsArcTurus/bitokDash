@@ -1,6 +1,6 @@
 import { assertWritableCircle, closePending } from "./period";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
   circleMemberships,
@@ -33,26 +33,36 @@ export function taskTransaction<T>(work: (tx: TaskTx) => Promise<T>): Promise<T>
   return active ? work(active) : systemDb.transaction(tx => batch.run(tx, () => work(tx)));
 }
 
-export async function moveTasksToRole(input: { actorId: string; eventId: string; taskIds: string[]; roleId: string }) {
+export async function moveTasksToRole(input: { actorId: string; eventId: string; taskIds: string[]; roleId: string | null; beforeId?: string | null }) {
   if (!input.taskIds.length || new Set(input.taskIds).size !== input.taskIds.length) throw Error("تسک‌های انتخابی معتبر نیستند.");
   await assertEventCircle(input.eventId);
   const permissions = await getCirclePermissions(input.actorId, input.eventId);
   if (!permissions?.canManageCircle) throw Error("فقط مسئول رویداد یا مدیر بالادستی می‌تواند تسک‌ها را جابه‌جا کند.");
   return taskTransaction(async (tx) => {
-    const [role] = await tx.select({ id: circleRoles.id }).from(circleRoles)
-      .where(and(eq(circleRoles.id, input.roleId), eq(circleRoles.circleId, input.eventId)));
-    if (!role) throw Error("تیم مقصد متعلق به این رویداد نیست.");
+    const [role] = input.roleId ? await tx.select({ id: circleRoles.id }).from(circleRoles)
+      .where(and(eq(circleRoles.id, input.roleId), eq(circleRoles.circleId, input.eventId))) : [];
+    if (input.roleId && !role) throw Error("تیم مقصد متعلق به این رویداد نیست.");
     const tasks = await tx.select().from(eventTasks).where(inArray(eventTasks.id, input.taskIds));
     if (tasks.length !== input.taskIds.length || tasks.some((task) => task.eventId !== input.eventId || task.deletedAt))
       throw Error("همهٔ تسک‌ها باید متعلق به همین رویداد باشند.");
     const assigneeIds = [...new Set(tasks.map((task) => task.assigneeId).filter((id): id is string => Boolean(id)))];
-    if (assigneeIds.length) {
+    if (input.roleId && assigneeIds.length && tasks.some(task => task.roleId !== input.roleId)) {
       const members = await tx.select({ userId: roleMembers.userId }).from(roleMembers)
         .where(and(eq(roleMembers.roleId, input.roleId), isNull(roleMembers.leftAt), inArray(roleMembers.userId, assigneeIds)));
       if (members.length !== assigneeIds.length) throw Error("ابتدا مسئولان فعلی را به تیم مقصد اضافه کنید یا تسک‌ها را بدون مسئول کنید.");
     }
     const now = timestamp();
     await tx.update(eventTasks).set({ roleId: input.roleId, updatedAt: now }).where(inArray(eventTasks.id, input.taskIds));
+    if (input.beforeId !== undefined) {
+      const siblings = await tx.select({ id: eventTasks.id }).from(eventTasks)
+        .where(and(eq(eventTasks.eventId, input.eventId), input.roleId ? eq(eventTasks.roleId, input.roleId) : isNull(eventTasks.roleId), isNull(eventTasks.deletedAt)))
+        .orderBy(sql`coalesce(${eventTasks.position}, 2147483647)`, desc(eventTasks.updatedAt), eventTasks.id);
+      const ordered = siblings.map(task => task.id).filter(id => !input.taskIds.includes(id));
+      const index = input.beforeId === null ? ordered.length : ordered.indexOf(input.beforeId);
+      if (index < 0) throw Error("موقعیت مقصد معتبر نیست.");
+      ordered.splice(index, 0, ...input.taskIds);
+      for (const [position, id] of ordered.entries()) await tx.update(eventTasks).set({ position }).where(eq(eventTasks.id, id));
+    }
     await tx.insert(systemAudit).values(tasks.map((task) => ({ id: crypto.randomUUID(), circleId: input.eventId,
       actorId: input.actorId, entityType: "task", entityId: task.id, action: "task.role_changed",
       beforeJson: JSON.stringify({ roleId: task.roleId }), afterJson: JSON.stringify({ roleId: input.roleId }), createdAt: now })));
@@ -791,7 +801,7 @@ export async function listTasksForUser(
       .select()
       .from(eventTasks)
       .where(inArray(eventTasks.eventId, circleIdsToQuery))
-      .orderBy(desc(eventTasks.updatedAt)),
+      .orderBy(sql`coalesce(${eventTasks.position}, 2147483647)`, desc(eventTasks.updatedAt), eventTasks.id),
     systemDb
       .select({ id: systemUsers.id, fullName: systemUsers.fullName })
       .from(systemUsers),

@@ -64,6 +64,20 @@
       "when": 1797867386261,
       "tag": "0008_amazing_stark_industries",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797876507350,
+      "tag": "0009_bit_work_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797876862121,
+      "tag": "0010_bit_work_card_position",
+      "breakpoints": true
     }
   ]
 }

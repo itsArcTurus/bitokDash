@@ -120,4 +120,25 @@ describe("standalone tasks 6-role RBAC", () => {
     await standaloneLib.deleteStandaloneTask("sec", secTaskId);
     expect(await standaloneLib.listStandaloneTasksForUser("plain")).toHaveLength(0);
   });
+  it("hands bit work to the next assignee and restricts step completion and ordering", async () => {
+    const id = await standaloneLib.createStandaloneTask({ actorId: "head", bitId: bitChallengeId, title: "Poster",
+      steps: [{ title: "Idea", assigneeId: "member" }, { title: "Design", assigneeId: "head" }] });
+    const find = async () => (await standaloneLib.listStandaloneTasksForUser("head")).find(task => task.id === id)!;
+    const other = await standaloneLib.createStandaloneTask({ actorId: "head", bitId: bitChallengeId, title: "Another work", steps: [] });
+    await expect(standaloneLib.reorderBitWork("member", id, other)).rejects.toThrow();
+    await standaloneLib.reorderBitWork("head", id, other);
+    const order = (await standaloneLib.listStandaloneTasksForUser("head")).filter(task => task.steps).map(task => task.id);
+    expect(order).toEqual([id, other]);
+    const initial = await find();
+    const [first, next] = initial.steps!;
+    await expect(standaloneLib.updateBitSteps("member", id, { complete: next.id })).rejects.toThrow();
+    await expect(standaloneLib.updateBitSteps("member", id, { order: [next.id, first.id] })).rejects.toThrow();
+    await standaloneLib.updateBitSteps("head", id, { order: [next.id, first.id] });
+    expect((await find()).assigneeId).toBe("head");
+    await standaloneLib.updateBitSteps("head", id, { complete: next.id });
+    expect((await find()).assigneeId).toBe("member");
+    await standaloneLib.updateBitSteps("member", id, { complete: first.id });
+    expect((await find()).status).toBe("completed");
+  });
+
 });

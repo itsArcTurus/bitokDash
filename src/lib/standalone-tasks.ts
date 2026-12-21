@@ -1,5 +1,5 @@
 import { standaloneWritable, withinPeriod } from "./period";
-  import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+  import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
 import {
   circleMemberships,
@@ -71,7 +71,7 @@ export async function listStandaloneTasksForUser(
             ? isNotNull(standaloneTasks.deletedAt)
             : isNull(standaloneTasks.deletedAt)
         )
-        .orderBy(desc(standaloneTasks.updatedAt)),
+        .orderBy(sql`coalesce(${standaloneTasks.position}, 2147483647)`, desc(standaloneTasks.updatedAt), standaloneTasks.id),
       systemDb
         .select({ id: systemUsers.id, fullName: systemUsers.fullName })
         .from(systemUsers),
@@ -90,7 +90,7 @@ export async function listStandaloneTasksForUser(
       }
       if (isSecretary) return true;
       if (t.bitId && ownedBitIds.has(t.bitId)) return true;
-      return t.assigneeId === actorId;
+      return t.assigneeId === actorId || Boolean(t.steps?.some(step => step.assigneeId === actorId));
     })
     .map((t) => {
       const bit = t.bitId ? bitMap.get(t.bitId) : undefined;
@@ -104,12 +104,13 @@ export async function listStandaloneTasksForUser(
 
       return {
         ...t,
+        stepNames: Object.fromEntries((t.steps ?? []).map(step => [step.assigneeId, userMap.get(step.assigneeId) ?? ""])),
         bitTitle: bit?.title ?? "انجمن (عمومی)",
         bitSlug: bit?.slug ?? null,
         assigneeName: t.assigneeId ? userMap.get(t.assigneeId) ?? null : null,
         creatorName: userMap.get(t.createdById) ?? "سیستم",
         canManage,
-        canComplete,
+        canComplete: canComplete && !t.steps?.length,
         canChangeStatus: canManage || isAssignee,
       };
     });
@@ -122,6 +123,7 @@ export async function createStandaloneTask(input: {
   description?: string;
   assigneeId?: string | null;
   dueAt?: string | null;
+  steps?: Array<{ title: string; assigneeId: string }>;
 }) {
   await standaloneWritable();
   const title = input.title.trim();
@@ -139,7 +141,10 @@ export async function createStandaloneTask(input: {
     throw new Error("فقط دبیر انجمن می‌تواند تسک تکی عمومی بسازد.");
   }
 
-  const assigneeId = input.assigneeId || null;
+  if (input.steps && !bitId) throw Error("بیت را انتخاب کنید.");
+  for (const step of input.steps ?? []) await assertValidAssignee(step.assigneeId, bitId);
+  const steps = input.steps ? input.steps.map(step => ({ ...step, id: crypto.randomUUID(), completed: false })) : null;
+  const assigneeId = steps?.[0]?.assigneeId ?? input.assigneeId ?? null;
   if (assigneeId) {
     await assertValidAssignee(assigneeId, bitId);
   }
@@ -148,6 +153,7 @@ export async function createStandaloneTask(input: {
   const id = crypto.randomUUID();
   await systemDb.insert(standaloneTasks).values({
     id,
+    steps,
     bitId,
     title,
     description: input.description?.trim() ?? "",
@@ -160,6 +166,46 @@ export async function createStandaloneTask(input: {
   });
 
   return id;
+}
+
+export async function reorderBitWork(actorId: string, taskId: string, beforeId: string) {
+  const tasks = await listStandaloneTasksForUser(actorId);
+  const task = tasks.find(item => item.id === taskId);
+  const target = tasks.find(item => item.id === beforeId);
+  if (!task?.canManage || !target?.canManage || !task.bitId || target.bitId !== task.bitId || !task.steps || !target.steps)
+    throw Error("مجوز مرتب‌سازی این کارها را ندارید.");
+  if (taskId === beforeId) return;
+  const order = tasks.filter(item => item.bitId === task.bitId && item.steps && item.id !== taskId).map(item => item.id);
+  order.splice(order.indexOf(beforeId), 0, taskId);
+  await systemDb.transaction(async tx => {
+    for (const [position, id] of order.entries()) {
+      await tx.update(standaloneTasks).set({ position }).where(eq(standaloneTasks.id, id));
+    }
+  });
+}
+
+export async function updateBitSteps(actorId: string, taskId: string, action: { complete: string } | { order: string[] }) {
+  const task = (await listStandaloneTasksForUser(actorId)).find(item => item.id === taskId);
+  if (!task?.steps || task.status !== "in_progress") throw Error("کار فعال یافت نشد.");
+  const steps = task.steps;
+  const current = steps.find(step => !step.completed);
+  if (!current) throw Error("کار تکمیل شده است.");
+  if ("complete" in action) {
+    if (!task.canChangeStatus || action.complete !== current.id) throw Error("مجوز تکمیل این گام را ندارید.");
+    current.completed = true;
+  } else {
+    if (!task.canManage) throw Error("مجوز تغییر ترتیب را ندارید.");
+    const pending = steps.filter(step => !step.completed);
+    if (pending.length !== action.order.length || new Set(action.order).size !== pending.length ||
+        action.order.some(id => !pending.some(step => step.id === id))) throw Error("ترتیب گام‌ها معتبر نیست.");
+    steps.splice(0, steps.length, ...steps.filter(step => step.completed), ...action.order.map(id => pending.find(step => step.id === id)!));
+  }
+  const next = steps.find(step => !step.completed);
+  if (next) await assertValidAssignee(next.assigneeId, task.bitId);
+  const updated = await systemDb.update(standaloneTasks).set({ steps, assigneeId: next?.assigneeId ?? current.assigneeId,
+    status: next ? "in_progress" : "completed", completedAt: next ? null : nowIso(), updatedAt: nowIso() })
+    .where(and(eq(standaloneTasks.id, task.id), eq(standaloneTasks.updatedAt, task.updatedAt), isNull(standaloneTasks.deletedAt))).returning({ id: standaloneTasks.id });
+  if (!updated.length) throw Error("کار تغییر کرده است. دوباره تلاش کنید.");
 }
 
 export async function updateStandaloneTask(input: {
@@ -200,6 +246,7 @@ export async function updateStandaloneTask(input: {
   const canManage =
     isSecretary || Boolean(task.bitId && ownedBitIds.has(task.bitId));
   const isAssignee = task.assigneeId === input.actorId;
+  if (task.steps?.length && (input.action === "complete" || input.assigneeId !== undefined)) throw Error("مسئول و تکمیل این کار از طریق گام‌ها تعیین می‌شود.");
   const now = nowIso();
 
   if (input.action === "complete") {

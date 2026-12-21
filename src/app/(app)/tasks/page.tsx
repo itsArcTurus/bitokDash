@@ -1,5 +1,6 @@
 "use client";
 
+import { BitWorkSection } from "@/components/tasks/bit-work-section";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -274,7 +275,7 @@ function StandaloneTasksInner() {
     const q = search.trim().toLowerCase();
     return hydratedTasks.filter((t) => {
       const rt = rawById.get(t.id);
-      if (!rt) return false;
+      if (!rt || ("steps" in rt && Array.isArray(rt.steps))) return false;
       if (bitFilter && (rt.bitId ?? "assoc") !== bitFilter) return false;
       if (quickFilter === "mine" && rt.assigneeId !== me?.user.id) return false;
       if (quickFilter === "unassigned" && rt.status !== "unassigned") return false;
@@ -431,6 +432,7 @@ function StandaloneTasksInner() {
 
   return (
     <div className="space-y-4">
+      <BitWorkSection bits={manageableBits} termId={selectedTermId} canCreate={canCreate} onSelect={setFocusedTaskId} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-[var(--ink-primary)]">

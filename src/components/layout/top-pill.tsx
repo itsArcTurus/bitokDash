@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -37,6 +37,22 @@ export function TopPill({
   } = useApp();
   const { theme, toggleTheme } = useTheme();
   const [profileOpen, setProfileOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!profileOpen) return;
+    function closeOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !panelRef.current?.contains(event.target)) setProfileOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setProfileOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [profileOpen]);
   const [clockText, setClockText] = useState("");
 
   useEffect(() => {
@@ -200,7 +216,7 @@ export function TopPill({
         </div>
 
         {/* Left (RTL end): User Avatar Menu */}
-        <div className="relative flex items-center gap-2">
+        <div ref={panelRef} className="relative flex items-center gap-2">
           {me && (
             <button
               type="button"
@@ -224,10 +240,6 @@ export function TopPill({
           <AnimatePresence>
             {profileOpen && me && (
               <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setProfileOpen(false)}
-                />
                 <motion.div
                   initial={{ opacity: 0, y: 6, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}

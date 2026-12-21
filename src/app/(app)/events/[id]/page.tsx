@@ -179,8 +179,7 @@ export default function EventDetailPage() {
 
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
-  const [bulkRoleId, setBulkRoleId] = useState("");
+  const [draggedTask, setDraggedTask] = useState<string | null>(null);
 
   // Add Task Form
   const [taskTitle, setTaskTitle] = useState("");
@@ -473,8 +472,11 @@ export default function EventDetailPage() {
       if (group) group.push(task);
       else groups.set(key, [task]);
     }
+    if (canManageCircle) {
+      for (const id of [null, ...roles.map(role => role.id)]) if (!groups.has(id)) groups.set(id, []);
+    }
     return Array.from(groups.entries());
-  }, [hydratedTasks, rawById]);
+  }, [hydratedTasks, rawById, canManageCircle, roles]);
 
   const canManageTask = useCallback(
     (task: HydratedTask) => {
@@ -862,18 +864,17 @@ export default function EventDetailPage() {
     }
   };
 
-  const moveSelectedTasks = async () => {
-    if (!selectedTaskIds.length || !bulkRoleId) return;
+  const moveTask = async (roleId: string | null, beforeId: string | null) => {
+    if (!draggedTask || draggedTask === beforeId || busy) return;
+    setDraggedTask(null);
     setBusy(true);
     try {
       const response = await fetch(`/api/circles/${encodeURIComponent(eventId)}/tasks/bulk-role`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskIds: selectedTaskIds, roleId: bulkRoleId }),
+        body: JSON.stringify({ taskIds: [draggedTask], roleId, beforeId }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) return showToast(data.error || "انتقال تسک‌ها انجام نشد.", "error");
-      setSelectedTaskIds([]);
-      setBulkRoleId("");
       await loadData();
       showToast("تسک‌ها به تیم منتقل شدند.", "success");
     } finally { setBusy(false); }
@@ -1150,31 +1151,11 @@ export default function EventDetailPage() {
             مدیریت تسک‌های رویداد ({toPersianDigits(hydratedTasks.length)})
           </h2>
           <span className="text-[11px] text-[var(--ink-muted)]">
-            برای ویرایش، زیرتسک، یا ثبت/بررسی درخواست وقفه و انصراف روی عنوان تسک کلیک کنید
+            {canManageCircle && !board ? "برای مرتب‌سازی یا انتقال، ردیف تسک را بکشید." : "برای دیدن جزئیات روی عنوان تسک کلیک کنید."}
           </span>
         </div>
 
-        {canManageCircle && isEventActive && roles.length > 0 && rawTasks.length > 0 && (
-          <details className="rounded-xl border border-[var(--border-hairline)] p-3 text-xs">
-            <summary className="cursor-pointer font-semibold">انتقال چند تسک به تیم منتور</summary>
-            <div className="mt-3 flex max-h-40 flex-wrap gap-2 overflow-auto">
-              {rawTasks.map((task) => (
-                <label key={task.id} className="flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] px-2 py-1">
-                  <input type="checkbox" checked={selectedTaskIds.includes(task.id)} onChange={(event) =>
-                    setSelectedTaskIds((current) => event.target.checked ? [...current, task.id] : current.filter((id) => id !== task.id))} />
-                  {task.title}
-                </label>
-              ))}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <select aria-label="تیم مقصد" value={bulkRoleId} onChange={(event) => setBulkRoleId(event.target.value)} className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
-                <option value="">انتخاب تیم مقصد</option>
-                {roles.filter((role) => role.mentorId).map((role) => <option key={role.id} value={role.id}>{role.title}</option>)}
-              </select>
-              <Button size="sm" disabled={busy || !selectedTaskIds.length || !bulkRoleId} onClick={() => void moveSelectedTasks()}>انتقال تسک‌ها</Button>
-            </div>
-          </details>
-        )}
+
 
         {canCreateTask && (
           <form
@@ -1227,16 +1208,23 @@ export default function EventDetailPage() {
           </form>
         )}
 
-        {hydratedTasks.length === 0 ? (
+        {teamGroups.length === 0 ? (
           <p className="text-xs text-[var(--ink-muted)] py-3">
             هنوز تسکی برای این رویداد ثبت نشده است.
           </p>
         ) : (
           <div id="event-tasks" className="space-y-3 scroll-mt-24">
             {teamGroups.map(([roleId, tasks]) => (
-              <section key={roleId ?? "general"} className="space-y-2">
-                <h3 className="font-semibold text-sm">{roleId ? roles.find(r => r.id === roleId)?.title ?? rawById.get(tasks[0].id)?.roleTitle ?? "تیم رویداد" : "تسک‌های عمومی رویداد"}</h3>
+              <section key={roleId ?? "general"} className="space-y-2 rounded-lg border border-[var(--border-hairline)] p-2"
+                onDragOver={event => { if (draggedTask) event.preventDefault(); }}
+                onDrop={event => { if (draggedTask) { event.preventDefault(); void moveTask(roleId, null); } }}>
+                <h3 className="font-semibold text-sm">{roleId ? roles.find(r => r.id === roleId)?.title ?? rawById.get(tasks[0]?.id)?.roleTitle ?? "تیم رویداد" : "تسک‌های عمومی رویداد"}</h3>
             {board ? <KanbanBoard tasks={tasks}
+              reorder={canManageCircle && isEventActive ? {
+                start: setDraggedTask,
+                end: () => setDraggedTask(null),
+                drop: id => void moveTask(roleId, id),
+              } : undefined}
               v2Columns={(Object.keys(V2_STATUS_META) as V2Status[]).map((id,i)=>({
                 id,title:V2_STATUS_META[id].label,dotColor:["#5272ef","#d97706","#0d9488","#64748b","#dc2626"][i],
                 items:tasks.filter(t=>rawById.get(t.id)?.status===id)
@@ -1248,6 +1236,11 @@ export default function EventDetailPage() {
               onQuickComplete={t=>{if(canCompleteTask(t)) void handleToggleComplete(t);else setFocusedTaskId(t.id)}} />
             : <TaskTable
               tasks={tasks}
+              reorder={canManageCircle && isEventActive ? {
+                start: setDraggedTask,
+                end: () => setDraggedTask(null),
+                drop: id => void moveTask(roleId, id),
+              } : undefined}
               v2MetaById={v2MetaById}
               canManageTask={canManageTask}
               canCompleteTask={canCompleteTask}

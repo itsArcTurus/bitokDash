@@ -484,6 +484,8 @@ describe("v2 Bitok system services & API rules (Bitok v1.1)", () => {
     expect((await db.select().from(schema.eventTasks).where(eq(schema.eventTasks.id, second)))[0].roleId).toBeNull();
     await structure.addRoleMember({ actorId: "coord-1", roleId, userId: "member-1" });
     await tasksLib.moveTasksToRole({ actorId: "coord-1", eventId, taskIds: [first, second], roleId });
+    await tasksLib.moveTasksToRole({ actorId: "coord-1", eventId, taskIds: [second], roleId, beforeId: first });
+    expect((await tasksLib.listTasksForUser("coord-1", { eventId })).map(task => task.id)).toEqual([second, first]);
     expect((await db.select().from(schema.eventTasks).where(eq(schema.eventTasks.id, first)))[0].roleId).toBe(roleId);
     await structure.archiveEvent({ actorId: "coord-1", circleId: eventId });
     await structure.restoreEvent({ actorId: "coord-1", circleId: eventId });

@@ -19,6 +19,7 @@ export interface V2TaskTableMeta {
 
 export function TaskTable({
   tasks,
+  reorder,
   onSelectTask,
   onToggleComplete,
   onInlineAssign,
@@ -28,6 +29,7 @@ export function TaskTable({
   eligibleMembersByTaskId,
 }: {
   tasks: HydratedTask[];
+  reorder?: { start: (id: string) => void; end: () => void; drop: (id: string) => void };
   onSelectTask: (id: string) => void;
   onToggleComplete: (task: HydratedTask) => Promise<void>;
   onInlineAssign: (taskId: string, assigneeId: string | null) => Promise<void>;
@@ -75,6 +77,11 @@ export function TaskTable({
 
               return (
                 <tr
+                  draggable={Boolean(reorder)}
+                  onDragStart={reorder ? event => { event.dataTransfer.setData("text/plain", t.id); reorder.start(t.id); } : undefined}
+                  onDragEnd={reorder?.end}
+                  onDragOver={reorder ? event => event.preventDefault() : undefined}
+                  onDrop={reorder ? event => { event.preventDefault(); event.stopPropagation(); reorder.drop(t.id); } : undefined}
                   key={t.id}
                   className="hover:bg-[var(--bg-hover)] transition-colors"
                 >

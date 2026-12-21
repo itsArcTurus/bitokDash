@@ -111,6 +111,7 @@ export const eventTasks = sqliteTable("event_tasks", {
   description: text("description").notNull().default(""),
   assigneeId: text("assignee_id").references(() => systemUsers.id),
   status: text("status", { enum: ["in_progress", "paused", "completed", "cancelled", "unassigned"] }).notNull().default("in_progress"),
+  position: integer("position"),
   durationDays:integer("duration_days"),
   deletedAt:text("deleted_at"),
   dueAt: text("due_at"),
@@ -227,6 +228,8 @@ export const prerequisites=sqliteTable("prerequisites",{
 },t=>[uniqueIndex("unique_dependency").on(t.taskId,t.requiresId),check("no_self_dependency",sql`${t.taskId} != ${t.requiresId}`)])
 
 export const standaloneTasks = sqliteTable("standalone_tasks", {
+  position: integer("position"),
+  steps: text("steps", { mode: "json" }).$type<Array<{ id: string; title: string; assigneeId: string; completed: boolean }>>(),
   id: text("id").primaryKey(),
   bitId: text("bit_id").references(() => circles.id),
   title: text("title").notNull(),

@@ -7,10 +7,13 @@ import {
 } from "@/lib/system-auth";
 import {
   createStandaloneTask,
+  updateBitSteps,
+  reorderBitWork,
   listStandaloneTasksForUser,
 } from "@/lib/standalone-tasks";
 
 const CreateStandaloneSchema = z.object({
+  steps: z.array(z.object({ title: z.string().trim().min(1).max(160), assigneeId: z.string().min(1) })).max(30).optional(),
   bitId: z.string().min(1).nullable().optional(),
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(2000).optional().default(""),
@@ -49,5 +52,21 @@ export async function POST(req: Request) {
     return jsonOk({ id }, 201);
   } catch (err) {
     return handleRouteError(err, "خطا در ثبت تسک تکی.");
+  }
+}
+
+const stepAction = z.union([z.object({ beforeId: z.string().min(1) }), z.object({ complete: z.string() }), z.object({ order: z.array(z.string()).max(30) })]);
+export async function PATCH(req: Request) {
+  const user = await getCurrentSystemUser();
+  if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);
+  try {
+    const parsed = z.object({ taskId: z.string().min(1), action: stepAction }).safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return jsonErr("درخواست تغییر ترتیب یا تکمیل معتبر نیست.", 400);
+    const input = parsed.data;
+    if ("beforeId" in input.action) await reorderBitWork(user.id, input.taskId, input.action.beforeId);
+    else await updateBitSteps(user.id, input.taskId, input.action);
+    return jsonOk({ ok: true });
+  } catch (error) {
+    return handleRouteError(error, "تغییر گام انجام نشد.");
   }
 }

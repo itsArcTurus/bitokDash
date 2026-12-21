@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -44,6 +44,22 @@ export function BottomDock({
   const pathname = usePathname();
   const { me } = useApp();
   const [openMenu, setOpenMenu] = useState<"modules" | "comms" | null>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!openMenu) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !dockRef.current?.contains(event.target)) setOpenMenu(null);
+    };
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenMenu(null);
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("keydown", closeWithEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("keydown", closeWithEscape);
+    };
+  }, [openMenu]);
   const [commsTab, setCommsTab] = useState<"messages" | "events">("messages");
   const [chatPeerId, setChatPeerId] = useState<string | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -99,15 +115,8 @@ export function BottomDock({
   ];
 
   return (
-    <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
+    <div ref={dockRef} className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-40">
       <AnimatePresence>
-        {openMenu && (
-          <div
-            className="fixed inset-0 z-[-1]"
-            onClick={() => setOpenMenu(null)}
-          />
-        )}
-
         {openMenu === "modules" && (
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.96 }}

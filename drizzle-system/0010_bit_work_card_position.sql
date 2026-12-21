@@ -1,0 +1,1 @@
+ALTER TABLE `standalone_tasks` ADD `position` integer;
