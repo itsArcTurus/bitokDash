@@ -55,7 +55,7 @@ export async function POST(req: Request) {
   }
 }
 
-const stepAction = z.union([z.object({ beforeId: z.string().min(1) }), z.object({ remove: z.string().min(1) }), z.object({ stepId: z.string().min(1), requiresId: z.string().min(1).nullable() }), z.object({ complete: z.string() }), z.object({ order: z.array(z.string()).max(30) })]);
+const stepAction = z.union([z.object({ add: z.object({ title: z.string().trim().min(1).max(160), assigneeId: z.string().min(1), requiresId: z.string().min(1).nullable().optional() }) }), z.object({ beforeId: z.string().min(1) }), z.object({ remove: z.string().min(1) }), z.object({ stepId: z.string().min(1), requiresId: z.string().min(1).nullable() }), z.object({ complete: z.string() }), z.object({ order: z.array(z.string()).max(30) })]);
 export async function PATCH(req: Request) {
   const user = await getCurrentSystemUser();
   if (!user) return jsonErr("احراز هویت نشده‌اید.", 401);

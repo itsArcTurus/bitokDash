@@ -135,7 +135,7 @@ describe("standalone tasks 6-role RBAC", () => {
     await expect(standaloneLib.updateBitSteps("member", id, { order: [next.id, first.id] })).rejects.toThrow();
     await standaloneLib.updateBitSteps("head", id, { stepId: next.id, requiresId: first.id });
     await expect(standaloneLib.updateBitSteps("head", id, { order: [next.id, first.id] })).rejects.toThrow();
-    await expect(standaloneLib.updateBitSteps("head", id, { remove: first.id })).rejects.toThrow();
+    await expect(standaloneLib.updateBitSteps("member", id, { remove: first.id })).rejects.toThrow();
     await standaloneLib.updateBitSteps("head", id, { stepId: next.id, requiresId: null });
     await standaloneLib.updateBitSteps("head", id, { order: [next.id, first.id] });
     expect((await find()).assigneeId).toBe("head");
@@ -143,6 +143,26 @@ describe("standalone tasks 6-role RBAC", () => {
     expect((await find()).assigneeId).toBe("member");
     await standaloneLib.updateBitSteps("member", id, { complete: first.id });
     expect((await find()).status).toBe("completed");
+  });
+
+  it("adds tasks inside a named collection, stores optional prerequisites and detaches deleted steps", async () => {
+    const id = await standaloneLib.createStandaloneTask({ actorId: "head", bitId: bitChallengeId, title: "Welcome pack", steps: [] });
+    const find = async () => (await standaloneLib.listStandaloneTasksForUser("head")).find(task => task.id === id)!;
+    const add = { title: "Quote", assigneeId: "member" };
+    await expect(standaloneLib.updateBitSteps("member", id, { add })).rejects.toThrow();
+    await standaloneLib.updateBitSteps("head", id, { add });
+    const first = (await find()).steps![0];
+    await expect(standaloneLib.updateBitSteps("head", id, { add: { ...add, requiresId: "missing" } })).rejects.toThrow();
+    await standaloneLib.updateBitSteps("head", id, { add: { title: "Buy", assigneeId: "head", requiresId: first.id } });
+    expect((await find()).steps![1].requiresId).toBe(first.id);
+    await standaloneLib.updateBitSteps("head", id, { remove: first.id });
+    const remaining = await find();
+    expect(remaining.assigneeId).toBe("head");
+    expect(remaining.steps).toHaveLength(1);
+    expect(remaining.steps![0].requiresId).toBeNull();
+    await standaloneLib.updateBitSteps("head", id, { complete: remaining.steps![0].id });
+    await standaloneLib.updateBitSteps("head", id, { remove: remaining.steps![0].id });
+    expect((await find()).steps).toEqual([]);
   });
 
 });
