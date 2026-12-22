@@ -1,3 +1,4 @@
+import { relayConfigured } from "../relay-client";
 import { loadEnvConfig } from "@next/env";
 import { decomposeGoalToTasks } from "./decomposer";
 
@@ -10,6 +11,7 @@ async function main() {
   }
   if (
     !configOverride &&
+    !relayConfigured() &&
     !(process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim())
   ) {
     console.error("No provider key configured. Live check did not run.");
