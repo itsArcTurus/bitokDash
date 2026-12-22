@@ -80,15 +80,11 @@ docker compose -f deploy/compose.yaml logs --tail=100 telegram
 
 حالت پیش‌فرض TELEGRAM_RECEIVE_MODE=shared برای بات فعلی انجمن است. worker بیتوک فقط اعلان‌ها را ارسال می‌کند و دریافت پیام‌های بات در سرویس فعلی باقی می‌ماند.
 
-برای اتصال حساب‌ها، فایل deploy/telegram_bot_bridge.py را در ریپوی فعلی بات در handlers/bitok_link.py قرار دهید. در main.py آن را وارد کنید و پیش از سایر routerها ثبت کنید.
+کد اتصال برای سرویس پایتون در شاخه codex/bitok-account-link ریپوی [telegram-bot](https://github.com/itsArcTurus/telegram-bot/tree/codex/bitok-account-link) موجود است. مراحل مسئول بات در [راهنمای اتصال](https://github.com/itsArcTurus/telegram-bot/blob/codex/bitok-account-link/BITOK_INTEGRATION.fa.md) آمده است.
 
-```python
-from handlers.bitok_link import bitok_link_router
-# پیش از dp.include_routerهای فعلی
-dp.include_router(bitok_link_router)
-```
+در زمان بررسی، webhook آنلاین روی bitmedia-bot.bdya277.workers.dev فعال بود و سورس Worker در دسترس نبود. برای فعال‌سازی همان بات آنلاین، router اتصال باید در دریافت‌کننده واقعی نصب شود. مراحل سرویس پایتون و قرارداد API در راهنمای بالا توضیح داده شده است.
 
-این router فقط فرمان /start با پیشوند bitok_ را دریافت می‌کند. منوها، کوییز و سایر فرمان‌های بات از مسیر فعلی اجرا می‌شوند. در محیط سرویس بات، BITOK_APP_URL را برابر آدرس HTTPS بیتوک و BITOK_TELEGRAM_BRIDGE_SECRET را برابر مقدار همان متغیر در VPS تنظیم کنید. این کلید با کلید ارتباط VPS و واسط متفاوت است.
+در محیط سرویس بات، BITOK_APP_URL را برابر آدرس HTTPS بیتوک و BITOK_TELEGRAM_BRIDGE_SECRET را برابر مقدار همان متغیر در VPS تنظیم کنید. این کلید با کلید ارتباط VPS و واسط متفاوت است.
 
 برای بات اختصاصی که سرویس دریافت دیگری ندارد، TELEGRAM_RECEIVE_MODE=polling قابل استفاده است. این حالت نباید برای بات فعلی انجمن فعال شود. در حالت polling، worker وجود webhook فعال را بررسی می‌کند.
 

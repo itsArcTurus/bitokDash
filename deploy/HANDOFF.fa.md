@@ -46,14 +46,9 @@ JWT_SECRET فایل تحویل برای سرور جدید تولید شده اس
 
 بات آنلاین webhook فعال دارد. نسخه main ریپوی ارائه‌شده در زمان بررسی از aiogram و polling استفاده می‌کرد. پیش از نصب، نسخه‌ای را مشخص کنید که واقعاً دریافت پیام‌های بات آنلاین را انجام می‌دهد. پردازش دریافت جدیدی برای بات فعلی اجرا نکنید.
 
-برای کد سازگار با ریپوی itsArcTurus/telegram-bot، patch آماده شده است. در ریشه ریپوی بات، با فرض اینکه ریپوی بیتوک در پوشه مجاور است اجرا کنید.
+کد اتصال در شاخه codex/bitok-account-link ریپوی [telegram-bot](https://github.com/itsArcTurus/telegram-bot/tree/codex/bitok-account-link) پیاده‌سازی شده است. راهنمای مسئول بات و تست‌ها در [BITOK_INTEGRATION.fa.md](https://github.com/itsArcTurus/telegram-bot/blob/codex/bitok-account-link/BITOK_INTEGRATION.fa.md) موجود است.
 
-```sh
-git apply --check ../bitokDash/deploy/telegram-bot.patch
-git apply ../bitokDash/deploy/telegram-bot.patch
-```
-
-این patch فایل handlers/bitok_link.py را اضافه می‌کند و router آن را پیش از routerهای فعلی ثبت می‌کند. در نسخه‌ای با entrypoint متفاوت، فایل deploy/telegram_bot_bridge.py را به handlers/bitok_link.py منتقل کنید و bitok_link_router را در Dispatcher فعلی، پیش از سایر routerها ثبت کنید.
+میزبان webhook فعال bitmedia-bot.bdya277.workers.dev است و در زمان تحویل، سورس این Worker در دسترس نبود. پیاده‌سازی پایتون روی ریپو پوش شده است، اما فعال‌سازی روی دریافت‌کننده آنلاین به دسترسی به سورس Worker نیاز دارد. مسئول بات باید محل استقرار Worker و کد فعال آن را مشخص کند. اجرای main.py پایتون کنار webhook فعال، دریافت جدید polling ایجاد می‌کند و بررسی اولیه آن را متوقف خواهد کرد.
 
 متغیرهای .env.bot-owner.local را به محیط سرویس فعلی بات اضافه و همان سرویس را بازراه‌اندازی کنید.
 
