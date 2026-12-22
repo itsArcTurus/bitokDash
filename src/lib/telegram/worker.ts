@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { consumeTelegramLink } from "./connections";
 import { systemClient } from "@/db/system-db";
 import { relayRequest } from "@/lib/relay-client";
 import { getCirclePermissions } from "@/lib/system-permissions";
@@ -22,27 +22,18 @@ export async function deliverTelegramNotifications() {
   });
   if (!lock.rows.length) return;
   try {
-    const offset = await systemClient.execute("SELECT value FROM integration_state WHERE key='telegram-offset'");
-    const updates = await telegram("getUpdates", { offset: Number(offset.rows[0].value) });
-    if (!updates.ok) throw Error("Telegram updates unavailable. Check bot webhook configuration.");
-    for (const update of updates.result as Array<{ update_id: number; message?: { text?: string; chat: { id: number; type: string }; from?: { id: number } } }>) {
-      const message = update.message;
-      const token = message?.text?.match(/^\/start(?:@[a-zA-Z0-9_]+)? ([a-zA-Z0-9_-]{32})$/)?.[1];
-      if (token && message?.chat.type === "private" && message.from?.id === message.chat.id) {
-        const hash = createHash("sha256").update(token).digest("hex");
-        const tx = await systemClient.transaction("write");
-        try {
-          const pending = await tx.execute({ sql: "SELECT user_id FROM telegram_connections WHERE token_hash=? AND token_expires_at > ?", args: [hash, now()] });
-          const userId = pending.rows[0]?.user_id;
-          if (userId) {
-            // A private chat belongs to one Bitok account. Reconnecting requires a fresh signed-in link.
-            await tx.execute({ sql: "DELETE FROM telegram_connections WHERE chat_id=? AND user_id<>?", args: [String(message.chat.id), userId] });
-            await tx.execute({ sql: "UPDATE telegram_connections SET chat_id=?,connected_at=?,token_hash=NULL,token_expires_at=NULL WHERE user_id=?", args: [String(message.chat.id), now(), userId] });
-          }
-          await tx.commit();
-        } finally { tx.close(); }
+    if (process.env.TELEGRAM_RECEIVE_MODE === "polling") {
+      const offset = await systemClient.execute("SELECT value FROM integration_state WHERE key='telegram-offset'");
+      const updates = await telegram("getUpdates", { offset: Number(offset.rows[0].value) });
+      if (!updates.ok) throw Error("Telegram updates unavailable. Check bot webhook configuration.");
+      for (const update of updates.result as Array<{ update_id: number; message?: { text?: string; chat: { id: number; type: string }; from?: { id: number } } }>) {
+        const message = update.message;
+        const token = message?.text?.match(/^\/start(?:@[a-zA-Z0-9_]+)? (?:bitok_)?([a-zA-Z0-9_-]{32})$/)?.[1];
+        if (token && message?.chat.type === "private" && message.from?.id === message.chat.id) {
+          await consumeTelegramLink(token, String(message.chat.id));
+        }
+        await systemClient.execute({ sql: "UPDATE integration_state SET value=? WHERE key='telegram-offset'", args: [String(update.update_id + 1)] });
       }
-      await systemClient.execute({ sql: "UPDATE integration_state SET value=? WHERE key='telegram-offset'", args: [String(update.update_id + 1)] });
     }
     await systemClient.execute({
       sql: "INSERT OR IGNORE INTO telegram_deliveries(notification_id,chat_id,next_attempt_at) SELECT n.id,c.chat_id,? FROM system_notifications n JOIN telegram_connections c ON c.user_id=n.recipient_id JOIN system_users u ON u.id=n.recipient_id WHERE c.chat_id IS NOT NULL AND u.is_active=1 AND n.created_at>=c.connected_at",

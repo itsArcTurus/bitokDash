@@ -13,6 +13,7 @@ export async function handleRelay(request, env = process.env, transport = fetch)
     if (Buffer.byteLength(raw) > 524288) return Response.json({ error: "Request too large" }, { status: 413 });
     input = JSON.parse(raw);
   } catch { return Response.json({ error: "Invalid JSON" }, { status: 400 }); }
+  if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: "Invalid request" }, { status: 400 });
   let target, key, headers = { "Content-Type": "application/json" }, payload;
   const route = new URL(request.url).pathname;
   if (route === "/api/ai") {
@@ -32,7 +33,7 @@ export async function handleRelay(request, env = process.env, transport = fetch)
       headers.Authorization = "Bearer " + key;
     } else return Response.json({ error: "Invalid provider" }, { status: 400 });
   } else if (route === "/api/telegram") {
-    if (!["sendMessage", "getUpdates", "getWebhookInfo"].includes(input.method)) return Response.json({ error: "Invalid method" }, { status: 400 });
+    if (!["sendMessage", "getUpdates", "getWebhookInfo", "getMe"].includes(input.method)) return Response.json({ error: "Invalid method" }, { status: 400 });
     payload = input.payload ?? {};
     if (input.method === "sendMessage") {
       if (!/^[0-9]+$/.test(String(payload.chat_id)) || typeof payload.text !== "string" || payload.text.length > 4096)

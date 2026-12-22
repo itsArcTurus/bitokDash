@@ -78,7 +78,19 @@ docker compose -f deploy/compose.yaml up -d telegram
 docker compose -f deploy/compose.yaml logs --tail=100 telegram
 ```
 
-بات این نسخه باید webhook فعال یا پردازش دیگری برای getUpdates نداشته باشد. اگر بات انجمن اکنون سرویس دیگری دارد، ابتدا ادغام دریافت پیام‌ها را هماهنگ کنید. worker بدون پاک‌کردن webhook موجود، در این حالت متوقف می‌شود.
+حالت پیش‌فرض TELEGRAM_RECEIVE_MODE=shared برای بات فعلی انجمن است. worker بیتوک فقط اعلان‌ها را ارسال می‌کند و دریافت پیام‌های بات در سرویس فعلی باقی می‌ماند.
+
+برای اتصال حساب‌ها، فایل deploy/telegram_bot_bridge.py را در ریپوی فعلی بات در handlers/bitok_link.py قرار دهید. در main.py آن را وارد کنید و پیش از سایر routerها ثبت کنید.
+
+```python
+from handlers.bitok_link import bitok_link_router
+# پیش از dp.include_routerهای فعلی
+dp.include_router(bitok_link_router)
+```
+
+این router فقط فرمان /start با پیشوند bitok_ را دریافت می‌کند. منوها، کوییز و سایر فرمان‌های بات از مسیر فعلی اجرا می‌شوند. در محیط سرویس بات، BITOK_APP_URL را برابر آدرس HTTPS بیتوک و BITOK_TELEGRAM_BRIDGE_SECRET را برابر مقدار همان متغیر در VPS تنظیم کنید. این کلید با کلید ارتباط VPS و واسط متفاوت است.
+
+برای بات اختصاصی که سرویس دریافت دیگری ندارد، TELEGRAM_RECEIVE_MODE=polling قابل استفاده است. این حالت نباید برای بات فعلی انجمن فعال شود. در حالت polling، worker وجود webhook فعال را بررسی می‌کند.
 
 کاربر از تنظیمات سایت لینک اتصال را می‌گیرد و در بات Start می‌زند. لینک 10 دقیقه اعتبار دارد و یک‌بار مصرف است. فقط پیام خصوصی صاحب همان حساب تلگرام پذیرفته می‌شود. کاربر می‌تواند اتصال را قطع کند. فقط اعلان‌های جدید پس از اتصال ارسال می‌شوند.
 

@@ -196,8 +196,9 @@ describe("standalone tasks 6-role RBAC", () => {
     vi.stubEnv("BITOK_RELAY_URL", "https://relay.test");
     vi.stubEnv("BITOK_RELAY_SECRET", "test-shared-secret");
     vi.stubEnv("TELEGRAM_BOT_USERNAME", "bitok_test_bot");
+    vi.stubEnv("TELEGRAM_RECEIVE_MODE", "polling");
     try {
-      const { createTelegramLink, telegramStatus, disconnectTelegram } = await import("../src/lib/telegram/connections");
+      const { createTelegramLink, telegramStatus, disconnectTelegram, consumeTelegramLink } = await import("../src/lib/telegram/connections");
       const { deliverTelegramNotifications } = await import("../src/lib/telegram/worker");
       const { recordNotification } = await import("../src/lib/system-notifications");
       const link = await createTelegramLink("member");
@@ -229,6 +230,25 @@ describe("standalone tasks 6-role RBAC", () => {
       expect(messages).toBe(2);
       await disconnectTelegram("member");
       expect((await telegramStatus("member")).connected).toBe(false);
+      const sharedLink = await createTelegramLink("member");
+      const sharedToken = new URL(sharedLink.url).searchParams.get("start")!.replace("bitok_", "");
+      expect(await consumeTelegramLink(sharedToken, "456")).toBe(true);
+      expect(await consumeTelegramLink(sharedToken, "456")).toBe(true);
+      expect(await consumeTelegramLink(sharedToken, "789")).toBe(false);
+      vi.stubEnv("TELEGRAM_RECEIVE_MODE", "shared");
+      vi.mocked(fetch).mockClear();
+      await deliverTelegramNotifications();
+      expect(vi.mocked(fetch).mock.calls.some(([, init]) => JSON.parse(String(init?.body)).method === "getUpdates")).toBe(false);
+      vi.stubEnv("BITOK_TELEGRAM_BRIDGE_SECRET", "s".repeat(48));
+      const { POST } = await import("../src/app/api/integrations/telegram/link/route");
+      expect((await POST(new Request("https://bitok.test/api/integrations/telegram/link", {method:"POST",body:"{}"}))).status).toBe(401);
+      const expiredLink = await createTelegramLink("member");
+      const expiredToken = new URL(expiredLink.url).searchParams.get("start")!.replace("bitok_", "");
+      await client.execute("UPDATE telegram_connections SET token_expires_at='2000-01-01T00:00:00.000Z'");
+      expect(await consumeTelegramLink(expiredToken, "456")).toBe(false);
+      await disconnectTelegram("member");
+      expect(await consumeTelegramLink(sharedToken, "456")).toBe(false);
+
     } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
   });
 
