@@ -11,6 +11,9 @@ const SESSION_COOKIE_NAME = "bitok_session";
 function getJwtSecret(): Uint8Array {
   const secret =
     process.env.JWT_SECRET || "bitok-dev-secret-change-in-production-32chars";
+  if (process.env.NODE_ENV === "production" && (secret.length < 32 || secret === "bitok-dev-secret-change-in-production-32chars")) {
+    throw new Error("Set a unique JWT_SECRET of at least 32 characters.");
+  }
   return new TextEncoder().encode(secret);
 }
 

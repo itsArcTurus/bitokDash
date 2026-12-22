@@ -1,4 +1,5 @@
 "use client";
+import { TelegramSettings } from "@/components/settings-telegram";
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -197,6 +198,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
+      <TelegramSettings />
       <div>
         <h1 className="text-xl font-bold text-[var(--ink-primary)]">
           تنظیمات، دوره‌ها، انجمن و لینک دعوت

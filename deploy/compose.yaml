@@ -1,0 +1,43 @@
+services:
+  web:
+    build:
+      context: ..
+      target: web
+    env_file: .env.production
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    expose:
+      - "3000"
+  telegram:
+    build:
+      context: ..
+      target: worker
+    env_file: .env.production
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    stop_grace_period: 35s
+  migrate:
+    build:
+      context: ..
+      target: worker
+    env_file: .env.production
+    command: ["npm", "run", "db:migrate"]
+    volumes:
+      - ./data:/data
+    profiles: ["maintenance"]
+  caddy:
+    image: caddy:2
+    env_file: .env.production
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

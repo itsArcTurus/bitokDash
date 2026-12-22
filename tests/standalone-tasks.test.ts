@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const testDbFile = join(tmpdir(), `bitok-standalone-tasks-${crypto.randomUUID()}.db`);
 process.env.SYSTEM_DATABASE_URL = `file:${testDbFile.replaceAll("\\", "/")}`;
@@ -190,6 +190,46 @@ describe("standalone tasks 6-role RBAC", () => {
     const completedAt = (await find()).completedAt;
     await standaloneLib.updateBitSteps("head", id, { remove: first.id });
     expect((await find()).completedAt).toBe(completedAt);
+  });
+
+  it("links a private Telegram account, queues new notifications and retries delivery", async () => {
+    vi.stubEnv("BITOK_RELAY_URL", "https://relay.test");
+    vi.stubEnv("BITOK_RELAY_SECRET", "test-shared-secret");
+    vi.stubEnv("TELEGRAM_BOT_USERNAME", "bitok_test_bot");
+    try {
+      const { createTelegramLink, telegramStatus, disconnectTelegram } = await import("../src/lib/telegram/connections");
+      const { deliverTelegramNotifications } = await import("../src/lib/telegram/worker");
+      const { recordNotification } = await import("../src/lib/system-notifications");
+      const link = await createTelegramLink("member");
+      const token = new URL(link.url).searchParams.get("start");
+      let rateLimited = true;
+      let messages = 0;
+      vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+        const input = JSON.parse(String(init.body));
+        if (input.method === "getUpdates") return Response.json({ok:true,result: input.payload.offset ? [] : [
+          {update_id:1,message:{text:"/start " + token,chat:{id:123,type:"private"},from:{id:123}}},
+        ]});
+        messages++;
+        return rateLimited ? Response.json({ok:false,error_code:429,parameters:{retry_after:60}}, {status:429}) : Response.json({ok:true,result:{message_id:4}});
+      }));
+      await deliverTelegramNotifications();
+      expect((await telegramStatus("member")).connected).toBe(true);
+      await recordNotification(db, {recipientId:"member",circleId:bitChallengeId,type:"test",title:"A task"});
+      await deliverTelegramNotifications();
+      expect(messages).toBe(1);
+      const pending = await client.execute("SELECT * FROM telegram_deliveries");
+      expect(pending.rows[0].delivered_at).toBeNull();
+      expect(Number(pending.rows[0].attempts)).toBe(1);
+      rateLimited = false;
+      await client.execute("UPDATE telegram_deliveries SET next_attempt_at='2000-01-01T00:00:00.000Z'");
+      await deliverTelegramNotifications();
+      expect(messages).toBe(2);
+      expect((await client.execute("SELECT delivered_at FROM telegram_deliveries")).rows[0].delivered_at).toBeTruthy();
+      await deliverTelegramNotifications();
+      expect(messages).toBe(2);
+      await disconnectTelegram("member");
+      expect((await telegramStatus("member")).connected).toBe(false);
+    } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
   });
 
 });

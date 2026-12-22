@@ -1,3 +1,4 @@
+import { relayConfigured } from "@/lib/relay-client";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { systemDb } from "@/db/system-db";
@@ -29,7 +30,7 @@ export async function GET() {
   const [row] = await systemDb.select().from(systemAiSettings).limit(1);
 
   const envHasKey = Boolean(
-    process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim()
+    relayConfigured() || process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim()
   );
 
   return jsonOk({

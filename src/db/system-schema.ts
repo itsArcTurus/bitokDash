@@ -256,3 +256,28 @@ export const standaloneTasks = sqliteTable("standalone_tasks", {
     sql`(${table.status} = 'unassigned' and ${table.assigneeId} is null) or (${table.status} != 'unassigned' and ${table.assigneeId} is not null)`
   ),
 ]);
+
+export const telegramConnections = sqliteTable("telegram_connections", {
+  userId: text("user_id").primaryKey().references(() => systemUsers.id),
+  chatId: text("chat_id").unique(),
+  connectedAt: text("connected_at"),
+  tokenHash: text("token_hash").unique(),
+  tokenExpiresAt: text("token_expires_at"),
+});
+
+export const telegramDeliveries = sqliteTable("telegram_deliveries", {
+  notificationId: text("notification_id").primaryKey().references(() => systemNotifications.id),
+  chatId: text("chat_id").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: text("next_attempt_at").notNull(),
+  deliveredAt: text("delivered_at"),
+  stoppedAt: text("stopped_at"),
+  lastError: text("last_error"),
+}, table => [index("telegram_delivery_pending").on(table.nextAttemptAt)
+  .where(sql`${table.deliveredAt} IS NULL AND ${table.stoppedAt} IS NULL`)]);
+
+export const integrationState = sqliteTable("integration_state", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  leaseUntil: text("lease_until"),
+});

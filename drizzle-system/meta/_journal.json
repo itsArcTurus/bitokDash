@@ -85,6 +85,13 @@
       "when": 1797898000000,
       "tag": "0011_refresh_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797900000000,
+      "tag": "0012_telegram_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -16,7 +16,9 @@
     "ai:check": "tsx src/lib/ai/check-live.ts",
     "db:seed": "tsx src/db/seed.ts",
     "db:seed:prod": "tsx src/db/seed-production.ts",
-    "db:seed:system": "tsx src/db/seed-system.ts"
+    "db:seed:system": "tsx src/db/seed-system.ts",
+    "telegram:worker": "tsx scripts/telegram-worker.ts",
+    "db:export:sqlite": "tsx scripts/export-sqlite.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.144",

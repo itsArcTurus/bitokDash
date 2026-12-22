@@ -31,3 +31,9 @@ system.db-shm
 /.impeccable/config.local.json
 /.superpowers
 /.worktrees
+
+/deploy/.env.production
+/deploy/data/
+/relay/.vercel/
+/relay/.env*
+!/relay/.env.example

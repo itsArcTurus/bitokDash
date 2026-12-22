@@ -1,3 +1,4 @@
+import { relayConfigured, relayAiFetch } from "../relay-client";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
@@ -51,11 +52,11 @@ function resolveOpenAiRuntimeConfig(opts: {
   explicitModelRaw: string;
 }): AiRuntimeConfig | { errorDetail: string } {
   const { override, overrideKey, explicitModelRaw } = opts;
-  const apiKey = overrideKey ?? normalizeApiKey(process.env.AI_API_KEY);
+  const apiKey = relayConfigured() ? "relay" : overrideKey ?? normalizeApiKey(process.env.AI_API_KEY);
   const baseUrl =
     normalizeBaseUrl(override?.baseUrl) ||
     normalizeBaseUrl(process.env.AI_BASE_URL) ||
-    (overrideKey ? DEFAULT_GROQ_BASE_URL : undefined);
+    (overrideKey ? DEFAULT_GROQ_BASE_URL : relayConfigured() ? "https://api.openai.com/v1" : undefined);
 
   if (!baseUrl || !apiKey) {
     return {
@@ -111,7 +112,7 @@ export function resolveAiRuntimeConfig(
 
   if (provider === "gemini") {
     const geminiKey =
-      overrideKey ?? normalizeApiKey(process.env.GEMINI_API_KEY);
+      relayConfigured() ? "relay" : overrideKey ?? normalizeApiKey(process.env.GEMINI_API_KEY);
 
     if (geminiKey) {
       const explicitModel = Boolean(explicitModelRaw);
@@ -160,6 +161,7 @@ function createLanguageModel(config: AiRuntimeConfig): LanguageModel {
   if (config.provider === "gemini") {
     const google = createGoogleGenerativeAI({
       apiKey: config.apiKey,
+      ...(relayConfigured() ? { fetch: relayAiFetch(config.provider) } : {}),
       ...(config.baseUrl ? { baseURL: config.baseUrl } : {}),
     });
     return google(config.model);
@@ -168,6 +170,7 @@ function createLanguageModel(config: AiRuntimeConfig): LanguageModel {
   const openaiCompatible = createOpenAICompatible({
     name: "openai-compatible",
     apiKey: config.apiKey,
+    ...(relayConfigured() ? { fetch: relayAiFetch(config.provider) } : {}),
     baseURL: config.baseUrl!,
   });
   return openaiCompatible.chatModel(config.model);

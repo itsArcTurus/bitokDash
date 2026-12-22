@@ -1,3 +1,4 @@
+import { relayConfigured } from "@/lib/relay-client";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { logSystemDatabaseError, systemDb } from "@/db/system-db";
 import {
@@ -93,7 +94,7 @@ async function getProfile() {
     aiConnected = true;
     aiProvider = aiRow.provider;
     aiSource = "db";
-  } else if (process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim()) {
+  } else if (relayConfigured() || process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim()) {
     aiConnected = true;
     aiSource = "env";
   }
