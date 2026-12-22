@@ -117,6 +117,11 @@ export function BitWorkSection({ bits, termId, canCreate }: { bits: Bit[]; termI
               <button disabled={busy} className={trash} aria-label={"حذف مجموعه " + item.title} onClick={() => { if (window.confirm("مجموعه «" + item.title + "» به سطل زباله منتقل شود؟")) void save("DELETE", {}, url + "/" + encodeURIComponent(item.id)); }}><Trash2 size={16} /></button>
             </div>}
           </div>
+          <div className="flex items-center gap-3 text-sm">
+            <progress aria-label={"پیشرفت " + item.title} className="h-2 flex-1 accent-[var(--accent)]" max={100}
+              value={item.steps.length ? Math.round(100 * item.steps.filter(s => s.completed).length / item.steps.length) : item.status === "completed" ? 100 : 0} />
+            <span className="tabular-nums">{(item.steps.length ? Math.round(100 * item.steps.filter(s => s.completed).length / item.steps.length) : item.status === "completed" ? 100 : 0).toLocaleString("fa")}٪</span>
+          </div>
           {!!item.steps.length && <ol className="divide-y divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)]">{item.steps.map((step, index) => {
             const isCurrent = current?.id === step.id && active;
             const prerequisite = item.steps.find(s => s.id === step.requiresId);

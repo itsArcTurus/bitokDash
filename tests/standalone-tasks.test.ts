@@ -165,4 +165,31 @@ describe("standalone tasks 6-role RBAC", () => {
     expect((await find()).steps).toEqual([]);
   });
 
+  it("updates home and dashboard counts and preserves completion date after removal", async () => {
+    const id = await standaloneLib.createStandaloneTask({ actorId: "head", bitId: bitChallengeId, title: "Progress", steps: [
+      { title: "One", assigneeId: "member" }, { title: "Two", assigneeId: "head" }, { title: "Three", assigneeId: "head" },
+    ] });
+    const find = async () => (await standaloneLib.listStandaloneTasksForUser("head")).find(task => task.id === id)!;
+    const { expandBitWork } = await import("../src/lib/bit-work-progress");
+    const { getHome } = await import("../src/lib/system-home");
+    const first = (await find()).steps![0];
+    expect((await getHome("member", null)).upcomingTasks.some(t => t.id === id + ":" + first.id)).toBe(true);
+    await standaloneLib.updateBitSteps("member", id, { complete: first.id });
+    const pending = (await find()).steps!.filter(s => !s.completed);
+    expect((await getHome("member", null)).upcomingTasks.some(t => t.workId === id)).toBe(false);
+    expect((await getHome("head", null)).upcomingTasks.some(t => t.id === id + ":" + pending[0].id)).toBe(true);
+    let expanded = expandBitWork(await find());
+    expect(expanded.filter(t => t.status === "completed")).toHaveLength(1);
+    expect(expanded).toHaveLength(3);
+    expect(expanded[0].completedAt).toBeTruthy();
+    await standaloneLib.updateBitSteps("head", id, { remove: pending[1].id });
+    expanded = expandBitWork(await find());
+    expect(expanded).toHaveLength(2);
+    expect(expanded.filter(t => t.status === "completed")).toHaveLength(1);
+    await standaloneLib.updateBitSteps("head", id, { complete: pending[0].id });
+    const completedAt = (await find()).completedAt;
+    await standaloneLib.updateBitSteps("head", id, { remove: first.id });
+    expect((await find()).completedAt).toBe(completedAt);
+  });
+
 });

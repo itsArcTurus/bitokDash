@@ -229,7 +229,7 @@ export const prerequisites=sqliteTable("prerequisites",{
 
 export const standaloneTasks = sqliteTable("standalone_tasks", {
   position: integer("position"),
-  steps: text("steps", { mode: "json" }).$type<Array<{ id: string; title: string; assigneeId: string; completed: boolean; requiresId?: string | null }>>(),
+  steps: text("steps", { mode: "json" }).$type<Array<{ id: string; title: string; assigneeId: string; completed: boolean; completedAt?: string | null; requiresId?: string | null }>>(),
   id: text("id").primaryKey(),
   bitId: text("bit_id").references(() => circles.id),
   title: text("title").notNull(),

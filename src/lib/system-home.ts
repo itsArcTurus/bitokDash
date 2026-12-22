@@ -1,3 +1,5 @@
+import { expandBitWork } from "./bit-work-progress";
+import { listStandaloneTasksForUser } from "./standalone-tasks";
 import { eventPlan } from "./event-plan";
 import { eq } from "drizzle-orm";
 import { systemDb } from "@/db/system-db";
@@ -28,7 +30,7 @@ export function progressOf(rows: Pick<Task, "status">[]) {
 }
 
 export async function getHome(actor: string, term: typeof systemTerms.$inferSelect | null) {
-  const [entries, rows, meetings, requests, partners, edges, mentors] = await Promise.all([
+  const [entries, rows, meetings, requests, partners, edges, mentors, standalone] = await Promise.all([
     getVisibleCirclesForUser(actor), listTasksForUser(actor), listMeetingsForUser(actor),
     systemDb.select({ id: taskRequests.id, reason: taskRequests.reason, createdAt: taskRequests.createdAt, taskId: taskRequests.taskId,
       requester: taskRequests.requesterId, kind: taskRequests.kind })
@@ -36,6 +38,7 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
     systemDb.select({ eventId: collaborations.eventId, bitId: collaborations.providingBitId })
       .from(collaborations),
     systemDb.select().from(prerequisites), activeTaskMentors(),
+    listStandaloneTasksForUser(actor, { termId: term?.id }),
   ]);
   const today = tehranDate(new Date());
   const bits = entries.filter(e => e.circle.kind === "bit");
@@ -128,7 +131,8 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
       }) };
   });
   const managedBits = bits.filter(e => e.permissions.canManageCircle).map(({circle: b}) => {
-    const tasks = scoped.filter(t => byId.get(t.eventId)?.circle.parentId === b.id);
+    const tasks = [...scoped.filter(t => byId.get(t.eventId)?.circle.parentId === b.id),
+      ...standalone.filter(t => t.bitId === b.id).flatMap(expandBitWork)];
     const { total, completed, progress } = progressOf(tasks);
     const active = open.filter(t => t.bitId === b.id);
     return { ...bitMap.get(b.id)!, name: b.title, progress, open: total - completed,
@@ -143,8 +147,17 @@ export async function getHome(actor: string, term: typeof systemTerms.$inferSele
   }).map(({id, title, location, startsAt, durationMinutes, myStatus}) =>
     ({id, title, location, startsAt, durationMinutes, myStatus}));
 
+  const bitWorkTasks = standalone.flatMap(work => {
+    const current = work.steps?.find(step => !step.completed);
+    if (!current || current.assigneeId !== actor || work.status !== "in_progress") return [];
+    const task = normalizeTaskForUi({ ...work, id: work.id + ":" + current.id,
+      title: work.title + " · " + current.title, bitName: work.bitTitle,
+      assigneeId: current.assigneeId, assigneeName: work.stepNames[current.assigneeId],
+      bitColor: bitMap.get(work.bitId ?? "")?.color }, term?.id ?? "");
+    return [{ ...task, workId: work.id, stepId: current.id, isAssignedToMe: true }];
+  });
   return {
-    roleView, upcomingTasks: open.filter(t => t.isAssignedToMe),
+    roleView, upcomingTasks: [...open.filter(t => t.isAssignedToMe).map(t => ({ ...t, workId: null as string | null, stepId: null as string | null })), ...bitWorkTasks],
     attentionTasks: open.filter(t => t.attentionReason && (!t.mentored || t.request))
       .sort((a,b) => Number(!!b.request?.canReview) - Number(!!a.request?.canReview)),
     mentorPanel: mentored.length ? {

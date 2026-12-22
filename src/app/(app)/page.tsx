@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import {
   AlertTriangle,
@@ -48,6 +49,7 @@ function formatTimeFa(iso: string): string {
 }
 
 export default function HomePage() {
+  const router = useRouter();
   const { me, selectedTermId } = useApp();
   const { showToast } = useToast();
 
@@ -91,7 +93,11 @@ export default function HomePage() {
     if (pendingId) return;
     setPendingId(id);
     try {
-      const res = await fetch("/api/tasks/" + encodeURIComponent(id) + "/complete", { method: "POST" });
+      const work = data?.upcomingTasks.find(t => t.id === id && t.workId);
+      const res = work ? await fetch("/api/standalone-tasks", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ taskId: work.workId, action: { complete: work.stepId } }),
+      }) : await fetch("/api/tasks/" + encodeURIComponent(id) + "/complete", { method: "POST" });
       if (!res.ok) {
         const error = await res.json().catch(() => ({}));
         showToast(error.error || "تکمیل تسک ناموفق بود.", "error");
@@ -99,6 +105,7 @@ export default function HomePage() {
       }
       setFocusedTaskId(current => current === id ? null : current);
       showToast("تسک تکمیل شد.", "success");
+      window.dispatchEvent(new Event("bitok:data-changed"));
       await loadHome();
     } catch {
       showToast("ارتباط با سامانه برقرار نشد.", "error");
@@ -479,7 +486,7 @@ export default function HomePage() {
 
                     <button
                       type="button"
-                      onClick={() => setFocusedTaskId(t.id)}
+                      onClick={() => t.workId ? router.push("/bit-work#work-" + encodeURIComponent(t.workId)) : setFocusedTaskId(t.id)}
                       className="flex-1 min-w-0 text-right group cursor-pointer"
                     >
                       <div

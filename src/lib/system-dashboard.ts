@@ -1,3 +1,4 @@
+import { expandBitWork } from "./bit-work-progress";
 import { systemTerms } from "@/db/system-schema";
 import { withinPeriod } from "./period";
 import { eq, isNull } from "drizzle-orm";
@@ -378,7 +379,7 @@ export async function getDashboardDataForUser(
       };
     });
 
-  const allHydratedStandalone: ScopedDashboardTask[] = rawStandalone.filter(t=>!termId || withinPeriod(t.createdAt,period)).map((t) => {
+  const allHydratedStandalone: ScopedDashboardTask[] = rawStandalone.filter(t=>!termId || withinPeriod(t.createdAt,period)).flatMap(parent => expandBitWork(parent).map((t) => {
     const bit = t.bitId ? circleMap.get(t.bitId) : undefined;
     return {
       id: t.id,
@@ -400,9 +401,9 @@ export async function getDashboardDataForUser(
       hasPendingRequest: false,
       pendingRequestKind: null,
       pendingRequestReason: null,
-      href: t.steps ? `/bit-work#work-${encodeURIComponent(t.id)}` : `/tasks?focus=${encodeURIComponent(t.id)}`,
+      href: t.steps ? `/bit-work#work-${encodeURIComponent(parent.id)}` : `/tasks?focus=${encodeURIComponent(t.id)}`,
     };
-  });
+  }));
 
   // Strict per-role scoping
   // Detailed rows follow each responsibility, even when the actor wears several hats.
