@@ -78,6 +78,13 @@
       "when": 1797876862121,
       "tag": "0010_bit_work_card_position",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797898000000,
+      "tag": "0011_refresh_onboarding",
+      "breakpoints": true
     }
   ]
 }

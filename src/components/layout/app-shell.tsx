@@ -81,11 +81,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       !loading &&
       me &&
       !me.user.onboardingCompleted &&
-      pathname === "/" &&
       tourAutoTriggeredFor.current !== me.user.id
     ) {
-      tourAutoTriggeredFor.current = me.user.id;
-      const timer = setTimeout(() => setTourOpen(true), 420);
+      const userId = me.user.id;
+      const timer = setTimeout(() => {
+        tourAutoTriggeredFor.current = userId;
+        setTourOpen(true);
+      }, 420);
       return () => clearTimeout(timer);
     }
   }, [loading, me, pathname]);
@@ -105,11 +107,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [refreshMe]);
 
   const handleStartTour = useCallback(() => {
-    if (pathname !== "/") {
-      router.push("/");
-    }
     setTourOpen(true);
-  }, [pathname, router]);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

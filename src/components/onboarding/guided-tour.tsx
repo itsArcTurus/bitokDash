@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -16,6 +17,7 @@ import { toPersianDigits } from "@/lib/jalali";
 interface TourStep {
   id: string;
   target?: string;
+  href?: string;
   badge: string;
   title: string;
   description: string;
@@ -25,23 +27,95 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   {
     id: "welcome",
+    href: "/",
     badge: "خوش‌آمدگویی",
     title: "به سامانه مدیریت انجمن «بیتوک» خوش آمدید!",
     description:
-      "در بیتوک تمام کارهای انجمن علمی به‌صورت شفاف در ساختار «انجمن ← بیت‌ها ← رویدادها ← تسک‌ها» سازمان‌دهی می‌شوند تا همیشه بدانید چه برنامه‌هایی در جریان است و نقش شما کجاست.",
+      "در بیتوک تمام کارهای انجمن علمی به‌صورت شفاف در ساختار «انجمن ← بیت‌ها ← رویدادها ← تسک‌ها» و کارهای مستقیم هر بیت سازمان‌دهی می‌شوند تا همیشه بدانید چه برنامه‌هایی در جریان است و نقش شما کجاست.",
     bullets: [
-      "انجمن از ۶ بیت تخصصی (مسابقات، آموزش، مسیر مهارت، نشست‌ها، فنی و رسانه) تشکیل شده است.",
-      "اگر تازه با لینک دعوت وارد شده‌اید، فعلاً نقش پایه دارید و با دعوت به بیت‌ها یا رویدادها دسترسی‌های تخصصی دریافت می‌کنید.",
+      "با نقش عضو انجمن شروع می‌کنید. اطلاعات هر بخش بر اساس عضویت و مسئولیت‌های شما نمایش داده می‌شود.",
+      "در این راهنمای کوتاه با صفحه‌های سامانه آشنا می‌شوید. با «بعدی» به بخش بعد می‌روید.",
     ],
   },
   {
     id: "home-main",
+    href: "/",
     target: "home-main",
     badge: "صفحه اصلی",
     title: "کارتابل امروز و پیگیری کارها (خانه)",
     description:
       "هر زمان وارد سایت می‌شوید، این صفحه خلاصهٔ وضعیت شما را نشان می‌دهد: تسک‌های محول‌شده به شما، جلسات پیش‌رو (با امکان اعلام حضور) و رویدادهایی که در آن‌ها عضو هستید.",
   },
+  {
+    "id": "bits",
+    "href": "/bits",
+    "badge": "بیت‌ها",
+    "title": "بیت‌ها و تیم‌ها",
+    "description": "بیت‌های انجمن و حوزهٔ فعالیتشان را اینجا می‌شناسید. با عضویت در هر بیت، اطلاعات مرتبط با فعالیت خودتان در دسترستان قرار می‌گیرد."
+},
+  {
+    "id": "events",
+    "href": "/events",
+    "badge": "رویدادها",
+    "title": "برنامه‌های انجمن",
+    "description": "رویدادهای قابل‌دسترسی خود را اینجا می‌بینید. با باز کردن هر رویداد می‌توانید توضیحات، اعضا و تسک‌های مجاز را دنبال کنید."
+},
+  {
+    "id": "tasks",
+    "href": "/tasks",
+    "badge": "تسک‌ها",
+    "title": "پیگیری مسئولیت‌های شما",
+    "description": "تسک‌های در دسترس شما در این صفحه قرار دارند. از فیلترها برای پیدا کردن کارهایتان استفاده کنید و جزئیات هر تسک را باز کنید."
+},
+  {
+    "id": "bit-work",
+    "href": "/bit-work",
+    "badge": "کارهای بیت",
+    "title": "کارهای روزمرهٔ تیم",
+    "description": "کارهایی که به رویداد نیاز ندارند، در مجموعه‌های هر بیت قرار می‌گیرند. اگر مسئول تسکی باشید، نوبت فعلی و پیش‌نیاز آن را اینجا می‌بینید."
+},
+  {
+    "id": "meetings",
+    "href": "/meetings",
+    "badge": "تقویم و جلسات",
+    "title": "زمان برنامه‌ها و جلسه‌ها",
+    "description": "زمان جلسات و برنامه‌های در دسترس خود را اینجا دنبال کنید. برای جلسه‌ای که دعوت شده‌اید، می‌توانید وضعیت حضورتان را مشخص کنید."
+},
+  {
+    "id": "members",
+    "href": "/members",
+    "badge": "اعضای انجمن",
+    "title": "هم‌تیمی‌ها را بشناسید",
+    "description": "اعضای قابل‌مشاهده و مسئولیت‌هایشان را اینجا پیدا می‌کنید. نمایش اطلاعات و امکان تغییر نقش‌ها به سطح دسترسی شما بستگی دارد."
+},
+  {
+    "id": "roles",
+    "href": "/tags",
+    "badge": "نقش‌ها و منتورها",
+    "title": "مسئولیت‌ها در تیم",
+    "description": "این صفحه نقش‌ها و منتورهای مرتبط با شما را معرفی می‌کند تا بدانید برای پیگیری هر کار با چه کسی در ارتباط باشید."
+},
+  {
+    "id": "dashboard",
+    "href": "/dashboard",
+    "badge": "داشبورد",
+    "title": "وضعیت کارهای مرتبط با شما",
+    "description": "خلاصه و نمودارهای این صفحه کمک می‌کنند وضعیت کارهای قابل‌دسترسی خود را دنبال کنید. با گرفتن مسئولیت‌های جدید، اطلاعات مرتبط بیشتری خواهید دید."
+},
+  {
+    "id": "reports",
+    "href": "/reports",
+    "badge": "گزارش‌ها",
+    "title": "مرور فعالیت‌ها",
+    "description": "فعالیت‌ها و گزارش‌های قابل‌دسترسی شما در این بخش دیده می‌شوند. اگر هنوز فعالیتی ندارید، بعضی قسمت‌ها ممکن است خالی باشند."
+},
+  {
+    "id": "settings",
+    "href": "/settings",
+    "badge": "تنظیمات",
+    "title": "پروفایل و تنظیمات شما",
+    "description": "اطلاعات حساب و تنظیمات شخصی خود را اینجا بررسی کنید. برای مرور دوبارهٔ این راهنما هم می‌توانید از منوی پروفایل در نوار بالا استفاده کنید."
+},
   {
     id: "dock-modules",
     target: "dock-modules",
@@ -103,11 +177,17 @@ export function GuidedTour({
   open: boolean;
   onComplete: () => void;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const [stepIdx, setStepIdx] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
   const [viewport, setViewport] = useState({ w: 1200, h: 800 });
 
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0];
+
+  useEffect(() => {
+    if (open && step.href && pathname !== step.href) router.push(step.href);
+  }, [open, step.href, pathname, router]);
 
   const measureTarget = useCallback(() => {
     if (typeof window === "undefined") return;
@@ -163,7 +243,7 @@ export function GuidedTour({
       window.removeEventListener("resize", measureTarget);
       window.removeEventListener("scroll", measureTarget, true);
     };
-  }, [open, stepIdx, step.target, measureTarget]);
+  }, [open, stepIdx, step.target, pathname, measureTarget]);
 
   if (!open) return null;
 
